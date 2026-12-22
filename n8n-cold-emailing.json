@@ -1,0 +1,616 @@
+{
+  "name": "CRM — Cold Emailing",
+  "nodes": [
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000001",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -4040,
+        1960
+      ],
+      "parameters": {
+        "width": 600,
+        "height": 300,
+        "content": "## CRM — Cold Emailing\nMême fonctionnement que le workflow Google Sheets, avec le CRM à la place de la feuille.\n\n1. Nœuds **Postgres** : identifiant de la base du CRM (POSTGRES_URL).\n2. Nœuds **Redis** : votre Redis. Nœud **Send Email (Brevo)** : votre compte Brevo.\n3. **Active**, puis dans le CRM → Cold Emailing → Réglages :\n   - Webhook 1 = URL Production de « Webhook CRM »\n   - Webhook 2 = URL Production de « Webhook compteurs »"
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000002",
+      "name": "Webhook CRM",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -4016,
+        2304
+      ],
+      "webhookId": "6e1c0000-0000-4000-8000-000000000613",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "crm-cold-lancement",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000003",
+      "name": "Mettre en file",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        -3776,
+        2304
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Le CRM envoie : dossier, ids, message. On met ces ids en file d'envoi (une seule fois).\nWITH f AS (\n  UPDATE cold_sends SET status = 'transmis'\n   WHERE campaign_id = $1 AND status = 'en attente'\n     AND id = ANY (string_to_array($2, '|')::int[])\n  RETURNING id\n)\nSELECT count(*)::int AS en_file FROM f;",
+        "options": {
+          "queryReplacement": "={{ $json.body.campaign_id || 0 }},{{ ($json.body.ids || []).join('|') }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Postgres CRM"
+        }
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000010",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -4016,
+        2464
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 8-15 * * 0-4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000011",
+      "name": "Redis lock",
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        -3776,
+        2464
+      ],
+      "parameters": {
+        "operation": "get",
+        "propertyName": "lock",
+        "key": "crm:cold:lock",
+        "options": {}
+      },
+      "credentials": {
+        "redis": {
+          "id": "",
+          "name": "Redis account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000012",
+      "name": "Quota",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -3568,
+        2464
+      ],
+      "parameters": {
+        "jsCode": "// fenetre 8h30 -> 15h45 (dernier lancement) — le nombre par lancement et le maximum par jour\n// se reglent dans le CRM (Cold Emailing → Réglages) et sont appliques par « Get rows (CRM) ».\nconst now = $now;\nconst minutes = now.hour * 60 + now.minute;\nif (minutes < 510 || minutes > 945) { return []; }\n\nconst lock = $('Redis lock').first().json.lock;\nif (lock) { return []; }\n\nreturn [{ json: { ok: true } }];"
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000013",
+      "name": "Redis poser lock",
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        -3328,
+        2464
+      ],
+      "parameters": {
+        "operation": "set",
+        "key": "crm:cold:lock",
+        "value": "running",
+        "keyType": "string",
+        "expire": true,
+        "ttl": 720
+      },
+      "credentials": {
+        "redis": {
+          "id": "",
+          "name": "Redis account"
+        }
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000014",
+      "name": "Get rows (CRM)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        -3072,
+        2464
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Comme « Get rows in sheet » + « Filtrer et limiter » : prend les contacts a envoyer dans le CRM\n-- (la campagne la plus ancienne d'abord), limite au nombre par lancement et au maximum du jour,\n-- et les reserve pour qu'ils ne partent jamais deux fois.\nWITH reglages AS (\n  SELECT COALESCE(NULLIF((SELECT value FROM settings WHERE key = 'cold_batch_size'), ''), '12')::int AS par_run,\n         COALESCE(NULLIF((SELECT value FROM settings WHERE key = 'cold_daily_quota'), ''), '300')::int AS limite,\n         to_char(date_trunc('day', now() AT TIME ZONE 'Africa/Algiers') AT TIME ZONE 'Africa/Algiers' AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS debut_jour\n), deja AS (\n  SELECT count(*)::int AS n FROM cold_sends, reglages\n   WHERE cold_sends.status IN ('en cours', 'envoyé') AND cold_sends.sent_at >= reglages.debut_jour\n), k AS (\n  SELECT c.id FROM cold_campaigns c\n   WHERE c.status = 'en cours'\n     AND EXISTS (SELECT 1 FROM cold_sends s WHERE s.campaign_id = c.id AND s.status = 'transmis')\n   ORDER BY c.id LIMIT 1\n), pick AS (\n  SELECT s.id FROM cold_sends s JOIN k ON k.id = s.campaign_id\n   WHERE s.status = 'transmis'\n   ORDER BY s.id\n   LIMIT (SELECT GREATEST(0, LEAST(par_run, limite - (SELECT n FROM deja))) FROM reglages)\n   FOR UPDATE OF s SKIP LOCKED\n), r AS (\n  UPDATE cold_sends\n     SET status = 'en cours', error = NULL,\n         sent_at = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')\n   WHERE id IN (SELECT id FROM pick) AND status = 'transmis'\n  RETURNING id, campaign_id, contact_id, email, name, prenom, company, unsub\n)\nSELECT r.id AS send_id, r.campaign_id, r.contact_id,\n       lower(trim(COALESCE(NULLIF(trim(c.email), ''), r.email))) AS email,\n       COALESCE(NULLIF(trim(c.prenom), ''), r.prenom, '') AS prenom,\n       COALESCE(NULLIF(trim(c.name), ''), r.name, '') AS nom,\n       COALESCE(NULLIF(trim(c.company), ''), r.company, '') AS entreprise,\n       r.unsub, m.subject AS objet, m.body AS texte, m.attachments AS pieces_jointes,\n       (SELECT value FROM settings WHERE key = 'cold_n8n_from_email') AS from_email,\n       (SELECT value FROM settings WHERE key = 'cold_n8n_from_name') AS from_name,\n       (SELECT value FROM settings WHERE key = 'cold_n8n_sig_html') AS sig_html,\n       (SELECT value FROM settings WHERE key = 'cold_n8n_unsub_base') AS unsub_base,\n       (SELECT value FROM settings WHERE key = 'cold_n8n_file_base') AS file_base\n  FROM r\n  JOIN cold_campaigns m ON m.id = r.campaign_id\n  LEFT JOIN contacts c ON c.id = r.contact_id\n ORDER BY r.id;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Postgres CRM"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000015",
+      "name": "Préparer les emails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2592,
+        2464
+      ],
+      "parameters": {
+        "jsCode": "// Un email par contact : variables {prenom} {nom} {entreprise} {email} remplacees, signature,\n// lien de desinscription et pieces jointes du CRM.\nfunction coldFill(text, c) {\n  const nk = k => String(k || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');\n  const nom = String((c && c.nom) || '').trim();\n  const v = {\n    prenom: String((c && c.prenom) || '').trim() || nom.split(/\\s+/)[0] || '',\n    nom,\n    entreprise: String((c && c.entreprise) || '').trim(),\n    email: String((c && c.email) || '').trim(),\n  };\n  const alias = { prenom: 'prenom', nom: 'nom', name: 'nom', entreprise: 'entreprise', societe: 'entreprise', company: 'entreprise', email: 'email' };\n  return String(text || '')\n    .replace(/\\{\\{?\\s*([^{}\\s]+)\\s*\\}?\\}/g, (m, k) => (alias[nk(k)] ? v[alias[nk(k)]] : m))\n    .replace(/[ \\t]+([,.])/g, '$1') // « Bonjour , » → « Bonjour, » quand le prénom manque\n    .replace(/[ \\t]{2,}/g, ' ');\n}\nfunction coldHtml(text, sigHtml, unsubUrl) {\n  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n  const body = String(text || '').trim().split(/\\n{2,}/).map(p => '<p style=\"margin:0 0 12px 0;line-height:1.55\">' + esc(p).replace(/\\n/g, '<br>') + '</p>').join('\\n');\n  const sig = sigHtml ? '\\n<div style=\"margin-top:20px\">' + sigHtml + '</div>' : '';\n  const un = unsubUrl ? '\\n<p style=\"margin:28px 0 0 0;font-size:11px;color:#94a3b8\">Vous ne souhaitez plus recevoir nos emails ? <a href=\"' + esc(unsubUrl) + '\" style=\"color:#94a3b8\">Se désinscrire</a></p>' : '';\n  return '<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937\">' + body + sig + un + '</div>';\n}\nreturn $input.all().map(i => i.json).filter(r => r && r.send_id).map(r => {\n  const c = { prenom: r.prenom, nom: r.nom, entreprise: r.entreprise, email: r.email };\n  const texte = coldFill(r.texte, c);\n  const unsub = r.unsub_base && r.unsub ? r.unsub_base + r.unsub : '';\n  let pj = [];\n  try { pj = JSON.parse(r.pieces_jointes || '[]').map(a => ({ url: r.file_base + a.id, name: a.name })); } catch (e) {}\n  const brevo = {\n    sender: r.from_name ? { name: r.from_name, email: r.from_email } : { email: r.from_email },\n    to: [{ email: r.email }],\n    subject: coldFill(r.objet, c).replace(/[\\r\\n]+/g, ' ').trim(),\n    htmlContent: coldHtml(texte, r.sig_html, unsub),\n  };\n  if (pj.length) brevo.attachment = pj;\n  return { json: { send_id: r.send_id, email: r.email, brevo } };\n});"
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000016",
+      "name": "Loop Over Items",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -2208,
+        2464
+      ],
+      "parameters": {
+        "options": {}
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000017",
+      "name": "Redis liberer lock",
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        -1824,
+        2272
+      ],
+      "parameters": {
+        "operation": "delete",
+        "key": "crm:cold:lock"
+      },
+      "credentials": {
+        "redis": {
+          "id": "",
+          "name": "Redis account"
+        }
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000018",
+      "name": "Send Email (Brevo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1824,
+        2496
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "sendInBlueApi": {
+          "id": "",
+          "name": "Brevo account"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.brevo.com/v3/smtp/email",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "sendInBlueApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.brevo) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000019",
+      "name": "Envoi réussi ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1584,
+        2496
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6e1c0000-0000-4000-8000-000000000901",
+              "leftValue": "={{ $json.messageId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000020",
+      "name": "Marquer envoyé",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        -1344,
+        2336
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Comme « Marquer envoyé » dans la feuille : colonne « envoye » = Envoyé sur le contact (+1 au compteur « envois »)\nWITH s AS (\n  UPDATE cold_sends\n     SET status = 'envoyé', error = NULL,\n         sent_at = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')\n   WHERE id = $1 AND status = 'en cours'\n  RETURNING contact_id\n), c AS (\n  UPDATE contacts SET envoye = 'Envoyé', envois = COALESCE(envois, 0) + 1,\n         dernier_envoi = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')\n   WHERE id IN (SELECT contact_id FROM s) RETURNING id\n)\nSELECT (SELECT count(*) FROM s)::int AS envoi_marque, (SELECT count(*) FROM c)::int AS contact_marque;",
+        "options": {
+          "queryReplacement": "={{ $('Loop Over Items').item.json.send_id }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Postgres CRM"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000021",
+      "name": "Redis +1",
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        -1104,
+        2336
+      ],
+      "parameters": {
+        "operation": "incr",
+        "key": "={{ 'crm:cold:sent:' + $now.toFormat('yyyy-MM-dd') }}",
+        "expire": true,
+        "ttl": 172800
+      },
+      "credentials": {
+        "redis": {
+          "id": "",
+          "name": "Redis account"
+        }
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000022",
+      "name": "Marquer erreur",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        -1344,
+        2656
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Comme « Marquer erreur » dans la feuille : envoi en erreur + colonne « envoye » = Erreur sur le contact\nWITH s AS (\n  UPDATE cold_sends SET status = 'erreur', error = 'Échec de l''envoi Brevo',\n         sent_at = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')\n   WHERE id = $1 AND status = 'en cours'\n  RETURNING contact_id\n), c AS (\n  UPDATE contacts SET envoye = 'Erreur', dernier_envoi = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')\n   WHERE id IN (SELECT contact_id FROM s) RETURNING id\n)\nSELECT (SELECT count(*) FROM s)::int AS erreur_marquee;",
+        "options": {
+          "queryReplacement": "={{ $('Loop Over Items').item.json.send_id }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Postgres CRM"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000023",
+      "name": "Wait 15 secondes",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -864,
+        2496
+      ],
+      "webhookId": "6e1c0000-0000-4000-8000-0000000000b0",
+      "parameters": {
+        "amount": 15
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000030",
+      "name": "Webhook compteurs",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -4016,
+        2800
+      ],
+      "webhookId": "6e1c0000-0000-4000-8000-000000000614",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "crm-cold-compteurs",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000031",
+      "name": "Redis compteur",
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        -3776,
+        2800
+      ],
+      "parameters": {
+        "operation": "get",
+        "propertyName": "sent",
+        "key": "={{ 'crm:cold:sent:' + $now.toFormat('yyyy-MM-dd') }}",
+        "options": {}
+      },
+      "credentials": {
+        "redis": {
+          "id": "",
+          "name": "Redis account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "6e1c0000-0000-4000-8000-000000000032",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -3568,
+        2800
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ sent: Number($json.sent || 0) }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook CRM": {
+      "main": [
+        [
+          {
+            "node": "Mettre en file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Redis lock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redis lock": {
+      "main": [
+        [
+          {
+            "node": "Quota",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quota": {
+      "main": [
+        [
+          {
+            "node": "Redis poser lock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redis poser lock": {
+      "main": [
+        [
+          {
+            "node": "Get rows (CRM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get rows (CRM)": {
+      "main": [
+        [
+          {
+            "node": "Préparer les emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer les emails": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Redis liberer lock",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Email (Brevo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email (Brevo)": {
+      "main": [
+        [
+          {
+            "node": "Envoi réussi ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoi réussi ?": {
+      "main": [
+        [
+          {
+            "node": "Marquer envoyé",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marquer erreur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marquer envoyé": {
+      "main": [
+        [
+          {
+            "node": "Redis +1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redis +1": {
+      "main": [
+        [
+          {
+            "node": "Wait 15 secondes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marquer erreur": {
+      "main": [
+        [
+          {
+            "node": "Wait 15 secondes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 15 secondes": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook compteurs": {
+      "main": [
+        [
+          {
+            "node": "Redis compteur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redis compteur": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Algiers"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

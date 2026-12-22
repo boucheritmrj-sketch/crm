@@ -1,0 +1,31 @@
+# Exclut tout sauf les fichiers nécessaires au build Docker.
+# Garde l'image petite et le contexte de build rapide (Coolify).
+*
+!Dockerfile
+!server.mjs
+!src
+!index.html
+!package.json
+!package-lock.json
+# PWA + workflows n8n embarqués dans l'image
+!manifest.webmanifest
+!sw.js
+!offline.html
+!icons
+!n8n-envois-masse.json
+!n8n-autobackup.json
+!n8n-cold-emailing.json
+
+# Ne jamais envoyer ces répertoires
+.git
+.gitignore
+node_modules
+npm-debug.log
+.DS_Store
+README.md
+*.md
+docker-compose.yml
+.env
+.env.*
+data
+tests

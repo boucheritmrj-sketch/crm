@@ -112,7 +112,7 @@ const isAuthed = (req, q) => isKeyReq(req, q) || !!tokenUser(cookies(req).crm_au
 // L'admin voit tout (« all »). Un utilisateur ne voit que les rubriques cochées par l'admin
 // (page Utilisateurs) — par défaut : Accueil, Contacts, Tâches, Alertes, Contrats, Paiements.
 const SECTIONS = ['dash', 'contacts', 'students', 'tasks', 'alerts', 'contracts', 'payments', 'cal', 'n8n', 'agents', 'mail', 'cold', 'hooks', 'ai', 'memoire', 'sites', 'docs', 'wa', 'tpl', 'set'];
-const SECT_LB = { dash: 'Accueil', contacts: 'Contacts', students: 'Élèves', tasks: 'Tâches', alerts: 'Alertes', contracts: 'Contrats', payments: 'Paiements', n8n: 'Automatisations n8n', agents: 'Scheduled chats', mail: 'Email', cold: 'Cold Emailing', hooks: 'Instructions du chatbot', ai: 'Agent IA (LibreChat)', memoire: 'Base de connaissances IA', sites: 'Sites et ressources', docs: 'Documents', wa: 'WhatsApp', tpl: 'Modèles de messages', cal: 'Agenda', set: 'Paramètres' };
+const SECT_LB = { dash: 'Accueil', contacts: 'Contacts', students: 'Clients', tasks: 'Tâches', alerts: 'Alertes', contracts: 'Contrats', payments: 'Paiements', n8n: 'Automatisations n8n', agents: 'Scheduled chats', mail: 'Email', cold: 'Cold Emailing', hooks: 'Instructions du chatbot', ai: 'Agent IA (LibreChat)', memoire: 'Base de connaissances IA', sites: 'Sites et ressources', docs: 'Documents', wa: 'WhatsApp', tpl: 'Modèles de messages', cal: 'Agenda', set: 'Paramètres' };
 const DEF_PERMS = ['dash', 'contacts', 'tasks', 'alerts', 'contracts', 'payments'];
 const normPerms = v => { try { const a = Array.isArray(v) ? v : JSON.parse(v || '[]'); return [...new Set((a || []).filter(x => SECTIONS.includes(x)))]; } catch { return []; } };
 const permsOf = u => (u.role === 'admin' ? ['all'] : normPerms(u.perms));
@@ -254,7 +254,7 @@ import { createCold, workflowJson as coldWorkflowJson } from './src/cold.mjs'; /
 import { createAgents, dayStartUtc, localNow } from './src/agents.mjs'; // v6.14 : Agents IA (tâches planifiées via n8n → LibreChat)
 const { DIALECT, pool, db, dataDir, DOCS_DIR, tsStr, all, one, run, setSetting, getSetting, F, FA, HAS, identOk, insert, update } = await initDb(env);
 
-// ---------- v5.33 : module Élèves — échéancier de tranches (paiement complet ou par tranches) ----------
+// ---------- v5.33 : module Clients — échéancier de tranches (paiement complet ou par tranches) ----------
 // « YYYY-MM-DD » du jour (fuseau serveur, même convention que les échéances de paiements)
 const day0 = () => tsStr(new Date()).slice(0, 10);
 // découpe un total en n tranches égales — le reste de la division (non divisible) va sur la DERNIÈRE
@@ -2218,7 +2218,7 @@ const MCP_TOOLS = [
 // destinataires des envois de groupe (ids_only=1). Recherche, filtres, tri et pagination sont
 // exécutés en SQL : le navigateur ne charge plus jamais la table entière (5 000+ contacts).
 const C_SORTS = { id: 'id', name: 'name', prenom: 'prenom', email: 'email', phone: 'phone', whatsapp: 'whatsapp', profile: 'profile', vous_etes: 'vous_etes', company: 'company', formation: 'formation', statut: 'statut', date_inscription: 'date_inscription', envois: 'envois', created: 'created', envoye: 'envoye', dernier_envoi: 'dernier_envoi' };
-// ===== v6.15 : dossiers et sous-dossiers (contacts + élèves) =====
+// ===== v6.15 : dossiers et sous-dossiers (contacts + clients) =====
 // Un dossier peut contenir des sous-dossiers (parent_id) — ex. B2B › Santé, B2B › École. Ouvrir un dossier
 // montre aussi les contacts de ses sous-dossiers. kind = 'contacts' (défaut) ou 'students'.
 let FOLD = [];
@@ -3401,18 +3401,18 @@ http.createServer(async (req, res) => {
     if (!a) { clearAuthCookie(req, res); return send(401, { error: 'unauthorized' }); }
     // Contrôle d'accès par rubrique : 'ADMIN' = admin uniquement · null = tout utilisateur connecté ·
     // sinon la ou les rubriques cochées pour ce compte (page Utilisateurs). La clé API (n8n, agents) a tous les droits.
-    const RULES = { contacts: 'contacts', folders: 'contacts', activities: 'contacts', leads: 'contacts', tasks: 'tasks', contracts: 'contracts', payments: 'payments', invoices: 'contacts', setup: 'ADMIN', alerts: 'alerts', audit: 'dash', stats: 'dash', notifications: null, links: 'sites', n8n: 'n8n', trackers: 'n8n', emails: 'mail', chat: 'ai', chatbot: 'hooks', settings: ['set', 'hooks'], webhook_log: ['set', 'hooks'], branding: 'set', backup: 'set', hooks: 'ADMIN', export: 'ADMIN', users: 'ADMIN', docs: 'docs', wa: 'wa', waha: 'wa', auth: null, config: null, logs: 'ADMIN', 'log-client': null, templates: 'contacts', segments: 'contacts', reminders: null, search: null, push: null, prefs: null, cal: 'cal', appointments: 'cal', students: 'students', formations: 'students', enrollments: 'students', installments: 'students', cold: 'cold', cold_campaigns: 'cold', cold_sends: 'cold', agents: 'agents', agent_tasks: 'agents', agent_runs: 'agents', agent_msgs: 'agents', today: 'dash', wa_rules: 'wa', doc_folders: 'docs', ai: ['tpl', 'cold', 'mail', 'wa', 'contacts'] }; // v6.12 : tables Cold/WhatsApp/Documents et Assistant IA protégées — v5.28 : prefs (auth seul, sans permission de rubrique) — v5.33 : module Élèves — v5.34 : Cold Emailing
+    const RULES = { contacts: 'contacts', folders: 'contacts', activities: 'contacts', leads: 'contacts', tasks: 'tasks', contracts: 'contracts', payments: 'payments', invoices: 'contacts', setup: 'ADMIN', alerts: 'alerts', audit: 'dash', stats: 'dash', notifications: null, links: 'sites', n8n: 'n8n', trackers: 'n8n', emails: 'mail', chat: 'ai', chatbot: 'hooks', settings: ['set', 'hooks'], webhook_log: ['set', 'hooks'], branding: 'set', backup: 'set', hooks: 'ADMIN', export: 'ADMIN', users: 'ADMIN', docs: 'docs', wa: 'wa', waha: 'wa', auth: null, config: null, logs: 'ADMIN', 'log-client': null, templates: 'contacts', segments: 'contacts', reminders: null, search: null, push: null, prefs: null, cal: 'cal', appointments: 'cal', students: 'students', formations: 'students', enrollments: 'students', installments: 'students', cold: 'cold', cold_campaigns: 'cold', cold_sends: 'cold', agents: 'agents', agent_tasks: 'agents', agent_runs: 'agents', agent_msgs: 'agents', today: 'dash', wa_rules: 'wa', doc_folders: 'docs', ai: ['tpl', 'cold', 'mail', 'wa', 'contacts'] }; // v6.12 : tables Cold/WhatsApp/Documents et Assistant IA protégées — v5.28 : prefs (auth seul, sans permission de rubrique) — v5.33 : module Clients — v5.34 : Cold Emailing
     let need = RULES[r];
-    // v6.15 : les dossiers d'élèves relèvent de la rubrique Élèves
+    // v6.15 : les dossiers de clients relèvent de la rubrique Clients
     if (r === 'folders' && (q.get('kind') === 'students' || b.kind === 'students' || (id && (FOLD.find(f => f.id === Number(id)) || {}).kind === 'students'))) need = 'students';
     if (r === 'chat' && req.method !== 'POST') need = ['ai', 'memoire'];
-    // v6.15 : un dossier qui a des sous-dossiers ne contient QUE des sous-dossiers — contacts / élèves rangés dans un sous-dossier
+    // v6.15 : un dossier qui a des sous-dossiers ne contient QUE des sous-dossiers — contacts / clients rangés dans un sous-dossier
     if ((r === 'contacts' || r === 'students') && id !== 'columns' && (req.method === 'POST' || req.method === 'PUT') && b && b.folder_id) {
       const fidc = parseInt(b.folder_id, 10);
       if (fidc > 0) {
         if (!FOLD.length) await foldReload();
         const subs = FOLD.filter(f => f.parent_id === fidc);
-        if (subs.length) return send(400, { error: 'Ce dossier contient des sous-dossiers (' + subs.map(f => f.name).slice(0, 4).join(', ') + ') : rangez les ' + (r === 'students' ? 'élèves' : 'contacts') + ' dans un de ses sous-dossiers.' });
+        if (subs.length) return send(400, { error: 'Ce dossier contient des sous-dossiers (' + subs.map(f => f.name).slice(0, 4).join(', ') + ') : rangez les ' + (r === 'students' ? 'clients' : 'contacts') + ' dans un de ses sous-dossiers.' });
       }
     } // la Mémoire IA lit les conversations ; seul l'Assistant IA en envoie
     if (need !== undefined) {
@@ -4031,7 +4031,7 @@ http.createServer(async (req, res) => {
     if (r === 'audit' && req.method === 'GET') return send(200, await all('SELECT a.*, c.name contact_name FROM audit_log a LEFT JOIN contacts c ON c.id=a.contact_id ORDER BY a.id DESC LIMIT ?', Math.min(200, +q.get('limit') || 30)));
 
     // ----- v6.12 : photo de profil du contact (table à part : la liste des contacts reste légère) -----
-    // (même chose pour les élèves : table student_photos)
+    // (même chose pour les clients : table student_photos)
     if ((r === 'contacts' || r === 'students') && id && sub === 'photo') {
       const cid = parseInt(id, 10);
       const PT = r === 'students' ? 'student_photos' : 'contact_photos';
@@ -4077,7 +4077,7 @@ http.createServer(async (req, res) => {
 
     // ----- dossiers de contacts : classement des clients par dossier (créer / renommer / supprimer) -----
     // Supprimer un dossier ne supprime JAMAIS les contacts : ils repassent simplement « sans dossier ».
-    // v6.15 : sous-dossiers (parent_id) + dossiers d'élèves (kind=students). GET renvoie l'arbre à plat,
+    // v6.15 : sous-dossiers (parent_id) + dossiers de clients (kind=students). GET renvoie l'arbre à plat,
     // dans l'ordre d'affichage : { id, name, parent_id, depth, path « B2B › Santé », n (direct), total (avec sous-dossiers) }.
     if (r === 'folders') {
       const kindQ = (q.get('kind') || b.kind) === 'students' ? 'students' : 'contacts';
@@ -4130,7 +4130,7 @@ http.createServer(async (req, res) => {
         // un sous-dossier non vide ne remonte ses fiches que si le parent redevient un dossier simple
         const siblings = up ? FOLD.filter(x => x.parent_id === up && x.id !== cur.id).length : 0;
         const nIn = Number((await one(`SELECT COUNT(*) n FROM ${cur.kind} WHERE folder_id=?`, id)).n) || 0;
-        if (siblings && nIn) return send(400, { error: 'Ce sous-dossier contient ' + nIn + ' ' + (cur.kind === 'students' ? 'élève(s)' : 'contact(s)') + ' : déplacez-les d\'abord dans un autre sous-dossier.' });
+        if (siblings && nIn) return send(400, { error: 'Ce sous-dossier contient ' + nIn + ' ' + (cur.kind === 'students' ? 'client(s)' : 'contact(s)') + ' : déplacez-les d\'abord dans un autre sous-dossier.' });
         await run(`UPDATE ${cur.kind} SET folder_id=? WHERE folder_id=?`, up, id);
         await run('UPDATE folders SET parent_id=? WHERE parent_id=?', up, id);
         await run('DELETE FROM folders WHERE id=?', id);
@@ -4139,10 +4139,10 @@ http.createServer(async (req, res) => {
         return send(200, { ok: 1, moved_to: up });
       }
     }
-    // v6.15 : ranger des élèves dans un dossier  POST /api/students/move { ids, folder_id }
+    // v6.15 : ranger des clients dans un dossier  POST /api/students/move { ids, folder_id }
     if (r === 'students' && id === 'move' && req.method === 'POST') {
       const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(x => parseInt(x, 10)).filter(x => x > 0))];
-      if (!ids.length) return send(400, { error: 'Aucun élève coché.' });
+      if (!ids.length) return send(400, { error: 'Aucun client coché.' });
       const f = b.folder_id ? parseInt(b.folder_id, 10) || null : null;
       if (f && !(await one("SELECT id FROM folders WHERE id=? AND kind='students'", f))) return send(400, { error: 'Dossier introuvable — actualisez la page.' });
       for (let i = 0; i < ids.length; i += 500) { const ch = ids.slice(i, i + 500); await run(`UPDATE students SET folder_id=? WHERE id IN (${ch.map(() => '?').join(',')})`, f, ...ch); }
@@ -4714,16 +4714,16 @@ http.createServer(async (req, res) => {
       return send(200, { ok: 1 });
     }
 
-    // ----- v5.33 : module Élèves — création d'inscription avec échéancier automatique -----
+    // ----- v5.33 : module Clients — création d'inscription avec échéancier automatique -----
     // mode « complet » → une seule échéance du montant total ; mode « tranches » → n tranches
     // égales (reste sur la dernière), première échéance = start/aujourd'hui, écart réglable.
     // NB : la sous-action « /api/enrollments/{id}/schedule » est traitée plus bas — ce bloc ne
     // capte que la CRÉATION (POST sans id) pour ne pas masquer la régénération de l'échéancier.
     if (r === 'enrollments' && !id && req.method === 'POST') {
-      if (!+b.student_id) return send(400, { error: "L'élève est requis." });
+      if (!+b.student_id) return send(400, { error: "Le client est requis." });
       if (!+b.formation_id) return send(400, { error: 'La formation est requise.' });
       const st0 = await one('SELECT id FROM students WHERE id=?', +b.student_id);
-      if (!st0) return send(404, { error: 'Élève introuvable.' });
+      if (!st0) return send(404, { error: 'Client introuvable.' });
       const f0 = await one('SELECT * FROM formations WHERE id=?', +b.formation_id);
       if (!f0) return send(404, { error: 'Formation introuvable.' });
       const mode = b.mode === 'tranches' ? 'tranches' : 'complet';
@@ -4835,7 +4835,7 @@ http.createServer(async (req, res) => {
         const old = await one(`SELECT * FROM ${r} WHERE id=?`, id);
         await run(`DELETE FROM ${r} WHERE id=?`, id);
         if (r === 'trackers') await run('DELETE FROM tracker_snapshots WHERE tracker_id=?', id); // supprimer un suivi efface aussi ses archivages
-        // v5.33 : module Élèves — suppression en cascade (inscription → tranches ; élève → inscriptions + tranches)
+        // v5.33 : module Clients — suppression en cascade (inscription → tranches ; client → inscriptions + tranches)
         if (r === 'enrollments') await run('DELETE FROM installments WHERE enrollment_id=?', id);
         if (r === 'students') {
           const en = await all('SELECT id FROM enrollments WHERE student_id=?', id);

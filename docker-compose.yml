@@ -1,0 +1,43 @@
+# Hébergement local du CRM sur votre PC (Docker Desktop) — v6.16
+# Lancement : double-cliquez sur demarrer.bat (Windows), ou « docker compose up -d --build ».
+# Les secrets sont lus dans le fichier .env (créé automatiquement par demarrer.bat à partir de .env.example).
+name: crm
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: crm
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?définissez PG_PASSWORD dans .env}
+    volumes:
+      - crm_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crm -d crm"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  crm:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      POSTGRES_URL: postgres://crm:${PG_PASSWORD}@db:5432/crm
+      PORT: "3000"
+      TZ: Africa/Algiers
+    volumes:
+      # documents, sauvegardes automatiques, fichiers joints
+      - crm_data:/data
+    ports:
+      # 127.0.0.1 : le CRM n'est accessible que depuis ce PC.
+      # Pour l'ouvrir aux autres postes du réseau local, remplacez par "3000:3000".
+      - "127.0.0.1:${CRM_PORT:-3000}:3000"
+
+volumes:
+  crm_pg:
+  crm_data:

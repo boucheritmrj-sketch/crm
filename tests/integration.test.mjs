@@ -67,6 +67,7 @@ before(async () => {
   process.env.WAHA_URL = 'http://127.0.0.1:' + MOCK_PORT;
   process.env.WA_BULK_MS = '30';
   process.env.MAIL_POLL = '3600';
+  process.env.OUTBOUND_ALLOW_HOSTS = '127.0.0.1'; // v6.16 : les webhooks de test (serveurs locaux simulés) sont déclarés de confiance
   // v5.28 : vraies clés VAPID (ECDSA P-256) pour tester le push de bout en bout
   const kp0 = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
   process.env.VAPID_PUBLIC_KEY = Buffer.from(new Uint8Array(await crypto.subtle.exportKey('raw', kp0.publicKey))).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -501,7 +502,7 @@ test('v5.26 agenda : créneaux libres, RDV manuel, chatbot (hook slots/book) et 
   assert.equal(bk2.ok, 0, 'créneau déjà pris refusé au chatbot avec créneaux alternatifs');
   assert.ok(Array.isArray(bk2.slots), 'alternatives proposées');
   // MCP : cal_slots + cal_book
-  const mc = await jf(await fetch(BASE + '/mcp?token=' + encodeURIComponent(KEY), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'cal_slots', arguments: { date: ds } } }) }));
+  const mc = await jf(await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + KEY }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'cal_slots', arguments: { date: ds } } }) }));
   assert.ok(JSON.stringify(mc).includes('slots'), 'outil MCP cal_slots disponible');
   // statut du RDV du chatbot visible + alerte
   const aps = await jf(await fetch(BASE + '/api/appointments', { headers: { authorization: 'Bearer ' + KEY } }));
@@ -606,7 +607,7 @@ test('MCP v5.29 : tools/list (43 outils, 19 nouveaux), tools/call devis/factures
   };
   // initialize : listChanged + version incrémentée
   const init = await mcp('initialize', {});
-  assert.ok(['5.29.0', '5.30.0', '5.30.1', '5.30.2', '5.31.0', '5.31.1', '5.31.2', '5.32.0', '5.33.0', '5.34.0', '5.35.0', '5.36.0', '5.37.0', '5.38.0', '5.39.0', '6.00.0', '6.01.0', '6.02.0', '6.03.0', '6.04.0', '6.05.0', '6.06.0', '6.07.0', '6.08.0', '6.09.0', '6.10.0', '6.10.1', '6.11.0', '6.12.0'].includes(init.serverInfo.version), 'version MCP incrémentée');
+  assert.ok(['5.29.0', '5.30.0', '5.30.1', '5.30.2', '5.31.0', '5.31.1', '5.31.2', '5.32.0', '5.33.0', '5.34.0', '5.35.0', '5.36.0', '5.37.0', '5.38.0', '5.39.0', '6.00.0', '6.01.0', '6.02.0', '6.03.0', '6.04.0', '6.05.0', '6.06.0', '6.07.0', '6.08.0', '6.09.0', '6.10.0', '6.10.1', '6.11.0', '6.12.0', '6.16.0'].includes(init.serverInfo.version), 'version MCP incrémentée');
   assert.equal(init.capabilities.tools.listChanged, true);
   // tools/list : les 24 anciens + 19 nouveaux
   const tools = await mcp('tools/list', {});
@@ -689,7 +690,7 @@ test('MCP v5.30 contrôle total : 72 outils, suppressions avec confirm, utilisat
     return (await r.json()).result;
   };
   const init = await mcp('initialize', {});
-  assert.equal(init.serverInfo.version, '6.12.0');
+  assert.equal(init.serverInfo.version, '6.16.0');
   const names = (await mcp('tools/list', {})).tools.map(t => t.name);
   const NEW = ['delete_contact', 'delete_task', 'delete_contract', 'delete_payment', 'delete_invoice', 'delete_folder', 'delete_template', 'delete_segment', 'delete_appointment', 'delete_doc', 'list_appointments', 'update_appointment', 'update_alert', 'list_docs', 'list_wa_rules', 'create_wa_rule', 'update_wa_rule', 'delete_wa_rule', 'list_wa_queue', 'run_wa_queue', 'set_wa_paused', 'list_users', 'create_user', 'update_user', 'delete_user', 'get_settings', 'update_settings', 'get_contact_history', 'search_all'];
   for (const n of NEW) assert.ok(names.includes(n), 'nouvel outil v5.30 : ' + n);
@@ -1052,4 +1053,46 @@ test('v6.12 — sécurité : droits cold, corps trop gros (413), XFF, sanitize',
   assert.equal(h.status, 200, 'santé OK avec la base');
   const un = await fetch(BASE + '/d/' + 'a'.repeat(24));
   assert.equal(un.status, 404, 'lien de désinscription inconnu → 404');
+});
+
+test('v6.16 — sécurité : clé API hors URL, sessions révocables, cookie Secure, webhooks internes refusés', async () => {
+  const bearer = { authorization: 'Bearer ' + KEY };
+  // 1) clé API : refusée dans l'URL (?key= / ?token=), acceptée en en-tête
+  assert.equal((await req('/api/contacts?key=' + encodeURIComponent(KEY))).status, 401, '?key= refusé');
+  assert.equal((await req('/api/contacts?token=' + encodeURIComponent(KEY))).status, 401, '?token= refusé');
+  assert.equal((await req('/api/contacts', 'GET', null, { headers: bearer })).status, 200, 'Bearer accepté');
+  assert.equal((await req('/api/contacts', 'GET', null, { headers: { authorization: 'Bearer ' + KEY + 'x' } })).status, 401, 'mauvaise clé refusée');
+  const mcpBody = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  assert.equal((await fetch(BASE + '/mcp?token=' + encodeURIComponent(KEY), { method: 'POST', headers: { 'content-type': 'application/json' }, body: mcpBody })).status, 401, 'MCP : ?token= refusé');
+  assert.equal((await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': KEY }, body: mcpBody })).status, 200, 'MCP : x-api-key accepté');
+  const cfg = await req('/api/config', 'GET', null, { headers: bearer });
+  assert.ok(!String(cfg.json.mcpUrl || '').includes(KEY), "l'adresse MCP affichée ne contient plus la clé");
+  // 2) cookie Secure en HTTPS (proxy), absent en http simple
+  const mk = await req('/api/users', 'POST', { username: 'revoc616', pass: 'Revoc616!!', role: 'user', perms: ['dash'] }, { headers: bearer });
+  assert.equal(mk.status, 200);
+  const login = async (h = {}) => fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify({ user: 'revoc616', pass: 'Revoc616!!' }) });
+  const lHttps = await login({ 'x-forwarded-proto': 'https' });
+  assert.match(lHttps.headers.get('set-cookie') || '', /;\s*Secure/i, 'Secure derrière un proxy HTTPS');
+  const l1 = await login();
+  assert.doesNotMatch(l1.headers.get('set-cookie') || '', /Secure/i, 'pas de Secure en http simple');
+  const c1 = (l1.headers.get('set-cookie') || '').split(';')[0];
+  const c2 = ((await login()).headers.get('set-cookie') || '').split(';')[0];
+  assert.equal((await req('/api/auth/me', 'GET', null, { headers: { cookie: c1 } })).status, 200, 'session 1 valable');
+  // 3) déconnexion : le jeton est révoqué côté serveur, l'autre session reste ouverte
+  assert.equal((await req('/api/auth/logout', 'POST', {}, { headers: { cookie: c1 } })).status, 200);
+  assert.equal((await req('/api/auth/me', 'GET', null, { headers: { cookie: c1 } })).status, 401, 'jeton révoqué après déconnexion');
+  assert.equal((await req('/api/auth/me', 'GET', null, { headers: { cookie: c2 } })).status, 200, 'autre session intacte');
+  // 4) changement de mot de passe par un admin : toutes les sessions de l'utilisateur sont fermées
+  assert.equal((await req('/api/users/' + mk.json.id, 'PUT', { pass: 'Nouveau616!!' }, { headers: bearer })).status, 200);
+  assert.equal((await req('/api/auth/me', 'GET', null, { headers: { cookie: c2 } })).status, 401, 'session fermée après changement de mot de passe');
+  await req('/api/users/' + mk.json.id, 'DELETE', null, { headers: bearer });
+  // 5) SSRF : webhooks Cold Emailing vers une adresse interne refusés (127.0.0.1 est déclaré de confiance pour les tests)
+  for (const u of ['http://169.254.169.254/latest/meta-data/', 'http://10.1.2.3/wh', 'http://[::1]:5432/', 'file:///etc/passwd', 'http://192.168.1.1/']) {
+    const r = await req('/api/cold/test-webhook', 'POST', { which: 'launch', webhook_url: u }, { headers: bearer });
+    assert.equal(r.status, 400, 'test-webhook refusé : ' + u);
+    const s = await req('/api/cold/settings', 'POST', { webhook_url: u }, { headers: bearer });
+    assert.equal(s.status, 400, 'réglage refusé : ' + u);
+  }
+  // 6) jeton de webhook faux → 401 (comparaison en temps constant)
+  assert.equal((await req('/api/hooks/contact/faux-jeton', 'POST', { name: 'x' })).status, 401);
 });

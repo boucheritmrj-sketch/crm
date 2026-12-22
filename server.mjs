@@ -454,7 +454,8 @@ async function loadRevocations() {
     }
   } catch (e) { console.error('auth_revoked : ' + e.message); }
 }
-const saveRevocation = (k, v) => run('INSERT INTO auth_revoked(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, v).catch(e => console.error('auth_revoked : ' + e.message));
+// RETURNING k explicite : sur PostgreSQL, run() ajoute sinon « RETURNING id » (colonne absente de cette table)
+const saveRevocation = (k, v) => all('INSERT INTO auth_revoked(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v RETURNING k', k, v).catch(e => console.error('auth_revoked : ' + e.message));
 // Révoque le jeton présenté (déconnexion). Un ancien jeton sans identifiant révoque toutes les sessions de l'utilisateur.
 async function revokeToken(t) {
   const o = tokenUser(t);

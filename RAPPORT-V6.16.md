@@ -26,3 +26,9 @@
 - Les clients MCP configurés avec `…/mcp?token=…` doivent passer à l'en-tête `Authorization: Bearer`.
 - Si votre webhook n8n Cold Emailing pointe vers un hôte interne qui n'est pas celui de `N8N_URL`, ajoutez cet hôte à `OUTBOUND_ALLOW_HOSTS`.
 - Après la mise à jour, les sessions ouvertes restent valables. Elles seront fermées à la prochaine déconnexion ou au prochain changement de mot de passe.
+
+## Tests
+- Suite complète (`npm test`, SQLite) : 52 tests, 50 réussis, 0 échec. Les 2 tests ignorés exigent PostgreSQL.
+- Tests mis à jour : version 6.16.0, `/mcp` appelé avec l'en-tête `Authorization`, et `OUTBOUND_ALLOW_HOSTS=127.0.0.1` pour les webhooks simulés en local.
+- Nouveau test « v6.16 — sécurité » : clé refusée dans l'URL, cookie `Secure`, révocation à la déconnexion et au changement de mot de passe, 5 URL internes refusées.
+- PostgreSQL 16 réel : la révocation est enregistrée dans `auth_revoked` et survit à un redémarrage. Les 2 tests `pg.integration` échouent aussi sur la v6.12 d'origine en mode `POSTGRES_TEST_URL`. C'est un problème du script de test, sans lien avec ces correctifs.

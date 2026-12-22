@@ -6099,7 +6099,7 @@ td.ced input {
           $("#acct").hidden = false;
         } catch {}
       };
-      const SECT_LB = { dash: "Accueil", contacts: "Contacts", students: "Élèves", tasks: "Tâches", alerts: "Alertes", contracts: "Contrats", payments: "Paiements", n8n: "Automatisations n8n", agents: "Scheduled chats", mail: "Email", cold: "Cold Emailing", hooks: "Instructions du chatbot", ai: "Agent IA", memoire: "Base de connaissances IA", sites: "Sites et ressources", docs: "Documents", wa: "WhatsApp", tpl: "Modèles de messages", cal: "Agenda", set: "Paramètres" };
+      const SECT_LB = { dash: "Accueil", contacts: "Contacts", students: "Clients", tasks: "Tâches", alerts: "Alertes", contracts: "Contrats", payments: "Paiements", n8n: "Automatisations n8n", agents: "Scheduled chats", mail: "Email", cold: "Cold Emailing", hooks: "Instructions du chatbot", ai: "Agent IA", memoire: "Base de connaissances IA", sites: "Sites et ressources", docs: "Documents", wa: "WhatsApp", tpl: "Modèles de messages", cal: "Agenda", set: "Paramètres" };
       const HOME = () => ["dash", "contacts", "students", "tasks", "alerts", "contracts", "payments", "n8n", "agents", "mail", "cold", "hooks", "ai", "memoire", "sites", "docs", "wa", "set"].find(can) || "users";
       const e = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
       // v5.24 : échappement UNIQUE pour les valeurs de la base injectées dans une chaîne JavaScript
@@ -6125,7 +6125,7 @@ td.ced input {
           "Nouveau devis": "New quote", "Nouvelle facture": "New invoice", "Télécharger PDF": "Download PDF",
           "Envoyer par email": "Send by email", "Bonjour": "Hello", "Bonsoir": "Good evening", "Bonne nuit": "Good night",
           "Espace administrateur": "Administrator area", "Votre espace": "Your area", "Alertes et notifications": "Alerts & notifications",
-          "Élèves": "Students", "Nouvel élève": "New student", "Formations": "Training courses", "Nouvelle formation": "New course", "Nouvelle inscription": "New enrollment", "Échéancier": "Installment plan", "Encaisser": "Record payment", "Encaissé": "Collected", "Reste à payer": "Balance due", "En retard": "Overdue", "Complet": "Full payment", "Par tranches": "By installments", "Paiement complet": "Full payment", "Élève": "Student", "Formation": "Course", "Inscription": "Enrollment", "Payée": "Paid", "Payé": "Paid", "À venir": "Upcoming", "Inactif": "Inactive", "Diplômé": "Graduate",
+          "Nouveau client": "New client", "Formations": "Training courses", "Nouvelle formation": "New course", "Nouvelle inscription": "New enrollment", "Échéancier": "Installment plan", "Encaisser": "Record payment", "Encaissé": "Collected", "Reste à payer": "Balance due", "En retard": "Overdue", "Complet": "Full payment", "Par tranches": "By installments", "Paiement complet": "Full payment", "Client": "Client", "Formation": "Course", "Inscription": "Enrollment", "Payée": "Paid", "Payé": "Paid", "À venir": "Upcoming", "Inactif": "Inactive", "Diplômé": "Graduate",
           "Contrats et assurances": "Contracts & insurance",
           "Chacun se connecte avec son identifiant — vous décidez ce que chacun voit.": "Everyone logs in with their own account — you decide what each person sees.",
           "Langue de l'interface": "Interface language",
@@ -6145,7 +6145,7 @@ td.ced input {
           "Nouveau devis": "عرض سعر جديد", "Nouvelle facture": "فاتورة جديدة", "Télécharger PDF": "تنزيل PDF",
           "Envoyer par email": "إرسال بالبريد", "Bonjour": "صباح الخير", "Bonsoir": "مساء الخير", "Bonne nuit": "ليلة سعيدة",
           "Espace administrateur": "فضاء المدير", "Votre espace": "فضاؤك", "Alertes et notifications": "التنبيهات والإشعارات",
-          "Élèves": "التلاميذ", "Nouvel élève": "تلميذ جديد", "Formations": "الدورات التدريبية", "Nouvelle formation": "دورة جديدة", "Nouvelle inscription": "تسجيل جديد", "Échéancier": "جدول الأقساط", "Encaisser": "تحصيل", "Encaissé": "المحصَّل", "Reste à payer": "المتبقي", "En retard": "متأخر", "Complet": "دفعة كاملة", "Par tranches": "بأقساط", "Paiement complet": "دفعة كاملة", "Élève": "تلميذ", "Formation": "دورة", "Inscription": "تسجيل", "Payée": "مدفوعة", "Payé": "مدفوع", "À venir": "قادم", "Inactif": "غير نشط", "Diplômé": "متخرج",
+          "Nouveau client": "عميل جديد", "Formations": "الدورات التدريبية", "Nouvelle formation": "دورة جديدة", "Nouvelle inscription": "تسجيل جديد", "Échéancier": "جدول الأقساط", "Encaisser": "تحصيل", "Encaissé": "المحصَّل", "Reste à payer": "المتبقي", "En retard": "متأخر", "Complet": "دفعة كاملة", "Par tranches": "بأقساط", "Paiement complet": "دفعة كاملة", "Client": "عميل", "Formation": "دورة", "Inscription": "تسجيل", "Payée": "مدفوعة", "Payé": "مدفوع", "À venir": "قادم", "Inactif": "غير نشط", "Diplômé": "متخرج",
           "Contrats et assurances": "العقود والتأمينات",
           "Chacun se connecte avec son identifiant — vous décidez ce que chacun voit.": "يسجّل كل شخص بحسابه الخاص — أنت تقرر ما يراه كل واحد.",
           "Langue de l'interface": "لغة الواجهة",
@@ -6228,8 +6228,8 @@ td.ced input {
       const PGSUB = {
         dash: "Votre vue du jour : indicateurs clés, alertes et tâches à traiter.",
         contacts: "Gérez vos clients, prospects et relations.",
-        students: "Élèves de l'école : inscriptions aux formations, suivi des tranches et encaissements.",
-        student: "Fiche de l'élève : formations suivies, échéancier de tranches et paiements encaissés.",
+        students: "Clients : inscriptions aux formations, suivi des tranches et encaissements.",
+        student: "Fiche du client : formations suivies, échéancier de tranches et paiements encaissés.",
         contact: "Fiche du contact : coordonnées, contrats, paiements et historique réunis.",
         tasks: "Organisez le suivi : tâches à faire, échéances et responsables.",
         cal: "Agenda partagé : rendez-vous et échéances du mois en un coup d'œil.",
@@ -6256,7 +6256,7 @@ td.ced input {
       const PGHELP = {
         dash: "Les indicateurs affichés se personnalisent via « Personnaliser les indicateurs ». Le bouton « Nouveau » crée un contact, une tâche, un contrat ou un paiement sans quitter la page.",
         contacts: "La page Contacts liste vos dossiers : cliquez sur un dossier pour ouvrir son tableau. « Nouveau contact » ajoute une fiche, « Importer » lit un fichier Excel ou CSV et range chaque colonne automatiquement — vous vérifiez avant d'importer. Glissez le bord droit d'un titre de colonne pour le redimensionner (double-clic : largeur automatique). Cochez des lignes : une barre en bas de l'écran propose « Déplacer » et « Supprimer » ; les actions plus rares sont dans le menu ⋯ en haut.",
-        students: "Chaque élève est inscrit à une formation : paiement « complet » en une seule fois, ou « tranches » avec un échéancier (dates et montants répartis automatiquement). « Encaisser » marque une tranche payée ; une tranche non payée dont la date est dépassée passe en rouge.",
+        students: "Chaque client est inscrit à une formation : paiement « complet » en une seule fois, ou « tranches » avec un échéancier (dates et montants répartis automatiquement). « Encaisser » marque une tranche payée ; une tranche non payée dont la date est dépassée passe en rouge.",
         student: "« Nouvelle inscription » choisit la formation et le mode de paiement. Le barre de progression montre ce qui est encaissé. « Régénérer l'échéancier » redécoupe le restant dû sans toucher aux tranches déjà payées.",
         contracts: "Un contrat qui expire dans moins de 30 jours passe en orange ; les rappels J-30, J-15 et J-7 partent automatiquement par email et/ou WhatsApp.",
         payments: "Un paiement en retard est signalé en rouge. La carte « Primes à encaisser » de l'Accueil reprend le total attendu.",
@@ -6538,7 +6538,7 @@ td.ced input {
           "Clients",
           [
             ["contacts", "users", "Contacts"],
-            ["students", "cap", "Élèves"],
+            ["students", "cap", "Clients"],
             ["alerts", "alert", "Alertes"],
             ["contracts", "shield", "Contrats"],
             ["payments", "card", "Paiements"],
@@ -8416,7 +8416,7 @@ ${r.error ? `<div class="hmemp hmer" style="white-space:pre-wrap;margin-bottom:8
         newFolder() {
           V.fdNew("contacts", 0);
         },
-        // ===== v6.15 : dossiers et sous-dossiers (Contacts + Élèves) =====
+        // ===== v6.15 : dossiers et sous-dossiers (Contacts + Clients) =====
         fdKey: (k) => "fdo_" + k,
         // dossiers dépliés (mémorisés dans le navigateur) — par défaut tout est replié
         fdOpen(kind) { try { return JSON.parse(localStorage[V.fdKey(kind)] || "{}"); } catch { return {}; } },
@@ -8429,7 +8429,7 @@ ${r.error ? `<div class="hmemp hmer" style="white-space:pre-wrap;margin-bottom:8
         fdNest(list, kind, parent, pl) {
           // v6.15 : clic sur un dossier principal → la liste de ses sous-dossiers se DÉROULE dessous (animation)
           const O = V.fdOpen(kind);
-          const unit = kind === "students" ? "élèves" : "contacts";
+          const unit = kind === "students" ? "clients" : "contacts";
           const go = (id) => (kind === "students" ? `V.stuF(${id})` : `V.cf(${id})`);
           const ops = (f) => `<button class="mb" title="Renommer / déplacer" onclick="event.stopPropagation();V.fdRen('${kind}',${f.id})">${ic("edit")}</button><button class="mb d" title="Supprimer" onclick="event.stopPropagation();V.fdDel('${kind}',${f.id})">${ic("trash")}</button>`;
           const items = (p, d) => {
@@ -8509,7 +8509,7 @@ ${has ? `<span class="fdcv">${ic("chev")}</span>` : `<span class="fdcv0">${ic("n
           const chain = [];
           for (let p = fol; p; p = p.parent_id ? by[p.parent_id] : null) chain.unshift(p);
           const kids = list.filter((f) => f.parent_id === fol.id);
-          const unit = kind === "students" ? "élève" : "contact";
+          const unit = kind === "students" ? "client" : "contact";
           return `<div class="fdbar"><div class="fdcrumb"><a href="${home}">${ic("folder")} ${homeLb}</a>${chain.map((f, i) => `<span class="fdsep">›</span>${i === chain.length - 1 ? `<b>${e(f.name)}</b>` : `<a onclick="${open(f.id)}">${e(f.name)}</a>`}`).join("")}</div>
 <div class="fdkids">${kids.map((k) => `<button class="fdchip" onclick="${open(k.id)}">${ic("folder")}<span>${e(k.name)}</span><em>${k.total ?? k.n ?? 0}</em></button>`).join("")}<button class="fdchip add" onclick="V.fdNew('${kind}',${fol.id})">${ic("plus")}<span>Sous-dossier</span></button></div>
 ${kids.length ? `<div class="fdnote">Ce dossier affiche aussi les ${unit}s de ses sous-dossiers.</div>` : ""}</div>`;
@@ -8525,7 +8525,7 @@ ${kids.length ? `<div class="fdnote">Ce dossier affiche aussi les ${unit}s de se
           dlg(`<form id="fdf"><div class="dhead"><div><h3>${p ? "Nouveau sous-dossier" : "Nouveau dossier"}</h3>${p ? `<div class="sub">Dans « ${e(p.path || p.name)} »</div>` : ""}</div><button type="button" class="g d s" onclick="cl()">${ic("x")}</button></div><div class="dbody">
 <label>Nom</label><input id="fdf-n" required maxlength="80" placeholder="${p ? "ex. Santé, École, Agence de voyage" : "ex. B2B, B2C, Partenaires"}" autofocus>
 <label>Emplacement</label><select id="fdf-p"><option value="">— Dossier principal —</option>${V.fdOpts(list, parent)}</select>
-<div class="schhint">${p && !p.children && p.n ? `Les ${p.n} ${kind === "students" ? "élève(s)" : "contact(s)"} déjà dans « ${e(p.name)} » seront rangés dans ce premier sous-dossier : un dossier qui a des sous-dossiers ne contient que des sous-dossiers.` : "Un dossier qui a des sous-dossiers ne contient que des sous-dossiers ; les fiches se rangent dans les sous-dossiers."}</div>
+<div class="schhint">${p && !p.children && p.n ? `Les ${p.n} ${kind === "students" ? "client(s)" : "contact(s)"} déjà dans « ${e(p.name)} » seront rangés dans ce premier sous-dossier : un dossier qui a des sous-dossiers ne contient que des sous-dossiers.` : "Un dossier qui a des sous-dossiers ne contient que des sous-dossiers ; les fiches se rangent dans les sous-dossiers."}</div>
 </div><div class="fa"><button type="button" class="g" onclick="cl()">Annuler</button><button class="p" type="submit">Créer</button></div></form>`);
           $("#fdf").onsubmit = async (ev) => {
             ev.preventDefault();
@@ -8565,7 +8565,7 @@ ${kids.length ? `<div class="fdnote">Ce dossier affiche aussi les ${unit}s de se
           const f = list.find((x) => x.id === +id);
           if (!f) return;
           const up = f.parent_id ? list.find((x) => x.id === f.parent_id) : null;
-          const what = kind === "students" ? "élèves" : "contacts";
+          const what = kind === "students" ? "clients" : "contacts";
           if (!confirm(`Supprimer le dossier « ${f.path || f.name} » ?\n\nRien n'est effacé : ses ${what}${f.children ? " et ses sous-dossiers" : ""} remontent dans ${up ? "« " + up.name + " »" : "« Sans dossier »"}.`)) return;
           const r = await api("folders/" + id, "DELETE");
           if (r && r.error) return toast("Échec : " + r.error);
@@ -8768,13 +8768,13 @@ ${kids.length ? `<div class="fdnote">Ce dossier affiche aussi les ${unit}s de se
           await api("contacts/" + i, "PUT", { statut: s });
           toast("Statut mis à jour : " + s);
         },
-        // ===== v5.33 : module Élèves (école de formation) =====
-        // Liste élèves + onglet Formations ; fiche élève avec inscriptions : paiement
+        // ===== v5.33 : module Clients (école de formation) =====
+        // Liste clients + onglet Formations ; fiche client avec inscriptions : paiement
         // « complet » (1 échéance) ou « par tranches » (échéancier généré côté serveur),
         // encaissement tranche par tranche, régénération de l'échéancier sur le restant dû.
         async students(tab) {
           const [sts, fs, ens, inst, sfd] = await Promise.all([apiList("students"), apiList("formations"), apiList("enrollments"), apiList("installments"), apiList("folders?kind=students")]);
-          window._SFOLDERS = sfd; // v6.15 : dossiers d'élèves (avec sous-dossiers)
+          window._SFOLDERS = sfd; // v6.15 : dossiers de clients (avec sous-dossiers)
           const tj = today();
           const ensBy = {},
             instBy = {};
@@ -8796,8 +8796,8 @@ ${kids.length ? `<div class="fdnote">Ce dossier affiche aussi les ${unit}s de se
           const ca = inst.filter((t) => +t.paid).reduce((s, t) => s + (+t.amount || 0), 0); // encaissé toutes inscriptions (annulées comprises)
           const attente = ens.filter((en) => en.status != "annulé").reduce((s, en) => s + Math.max(0, (+en.total || 0) - (instBy[en.id] || []).reduce((p, t) => p + (+t.paid ? +t.amount : 0), 0)), 0);
           const nRetard = sts.filter((x) => agg(x.id).late > 0).length;
-          const kpis = `<div class="kpis">${kpi("cap", nb(sts.filter((x) => (x.status || "actif") == "actif").length), "Élèves actifs")}${kpi("card", money(ca), "Encaissé (tranches payées)")}${kpi("alert", money(attente), "Reste à payer", attente ? "wa" : "ok")}${kpi("alert", nRetard, "Élèves avec échéance en retard", nRetard ? "er" : "ok")}</div>`;
-          const tabs = `<div class="tabs"><a class="${!tab ? "on" : ""}" onclick="V.stuTab('')">${ic("cap")} ${T("Élèves")} <small class="mut">(${sts.length})</small></a><a class="${tab == "formations" ? "on" : ""}" onclick="V.stuTab('formations')">${ic("book")} ${T("Formations")} <small class="mut">(${fs.length})</small></a></div>`;
+          const kpis = `<div class="kpis">${kpi("cap", nb(sts.filter((x) => (x.status || "actif") == "actif").length), "Clients actifs")}${kpi("card", money(ca), "Encaissé (tranches payées)")}${kpi("alert", money(attente), "Reste à payer", attente ? "wa" : "ok")}${kpi("alert", nRetard, "Clients avec échéance en retard", nRetard ? "er" : "ok")}</div>`;
+          const tabs = `<div class="tabs"><a class="${!tab ? "on" : ""}" onclick="V.stuTab('')">${ic("cap")} ${T("Clients")} <small class="mut">(${sts.length})</small></a><a class="${tab == "formations" ? "on" : ""}" onclick="V.stuTab('formations')">${ic("book")} ${T("Formations")} <small class="mut">(${fs.length})</small></a></div>`;
           let body;
           if (tab == "formations") {
             body =
@@ -8822,21 +8822,21 @@ ${kids.length ? `<div class="fdnote">Ce dossier affiche aussi les ${unit}s de se
           body =
             kpis +
             tabs +
-            `<div class="card flush ctbl"><div class="tw"><table><thead><tr><th>Élève</th><th>Contact</th><th class="num">Inscriptions</th><th class="num">Encaissé / Total</th><th>Avancement</th><th>Statut</th><th></th></tr></thead><tbody>${
+            `<div class="card flush ctbl"><div class="tw"><table><thead><tr><th>Client</th><th>Contact</th><th class="num">Inscriptions</th><th class="num">Encaissé / Total</th><th>Avancement</th><th>Statut</th><th></th></tr></thead><tbody>${
               sts
                 .map((x) => {
                   const a = agg(x.id);
                   const pc = a.tot ? Math.round((100 * a.paid) / a.tot) : 0;
                   return `<tr class="cl" onclick="V.stuOpen(${x.id})"><td><span class="stnm">${e(x.name)}${x.prenom ? " " + e(x.prenom) : ""}</span></td><td class="mut">${e(x.phone || x.email || "—")}</td><td class="num">${a.n}</td><td class="num">${money(a.paid)} <span class="mut">/ ${money(a.tot)}</span></td><td>${a.tot ? `<span class="pb ${pc < 100 && a.late ? "bad" : ""}"><b><u style="width:${Math.min(100, pc)}%"></u></b></span> ${pc} %` : '<span class="mut">—</span>'}${a.late ? `<br><span class="bd er">${a.late} ${T("En retard")}</span>` : ""}</td><td onclick="event.stopPropagation()"><select onchange="V.stuStatus(${x.id},this.value)">${["actif", "inactif", "diplômé"].map((s0) => `<option value="${s0}"${(x.status || "actif") == s0 ? " selected" : ""}>${e(s0[0].toUpperCase() + s0.slice(1))}</option>`).join("")}</select></td><td class="num" onclick="event.stopPropagation()"><button class="s d" title="Modifier" onclick="V.stuE(${x.id})">${ic("edit")}</button><button class="g d s" title="Supprimer (efface aussi ses inscriptions et tranches)" onclick="V.stuDel(${x.id}, this)">${ic("trash")}</button></td></tr>`;
                 })
-                .join("") || '<tr><td colspan=7 class="empty">Aucun élève. Créez le premier élève puis inscrivez-le à une formation (onglet Formations).</td></tr>'
+                .join("") || '<tr><td colspan=7 class="empty">Aucun client. Créez le premier client puis inscrivez-le à une formation (onglet Formations).</td></tr>'
             }</tbody></table></div></div>`;
-          M(T("Élèves"), `<button class="p" onclick="V.newStu()">${ic("plus")} ${T("Nouvel élève")}</button>`, body);
+          M(T("Clients"), `<button class="p" onclick="V.newStu()">${ic("plus")} ${T("Nouveau client")}</button>`, body);
         },
         stuTab(t) { location.hash = t ? "#students/" + t : "#students"; },
-        // ===== v6.15 : Élèves rangés par dossiers / sous-dossiers =====
+        // ===== v6.15 : Clients rangés par dossiers / sous-dossiers =====
         stuF(id) { window._SF = String(id); window._SSEL = new Set(); V.stuRender(); },
-        // dossier parent : se déroule et affiche tous les élèves de ses sous-dossiers
+        // dossier parent : se déroule et affiche tous les clients de ses sous-dossiers
         stuFp(id) { const O = V.fdOpen("students"); O[id] = 1; localStorage[V.fdKey("students")] = JSON.stringify(O); V.stuF(id); },
         stuRender() {
           const S = window._STU;
@@ -8852,13 +8852,13 @@ ${kids.length ? `<div class="fdnote">Ce dossier affiche aussi les ${unit}s de se
           const sel = (window._SSEL = window._SSEL || new Set());
           const C = V.fdOpen("students");
           const side = `<aside class="card fdside"><div class="fdsh">${ic("folder")} Dossiers<button class="mb" title="Nouveau dossier" onclick="V.fdNew('students',0)">${ic("plus")}</button></div>
-<button class="fdsr${sf === "all" ? " on" : ""}" onclick="V.stuF('all')">${ic("cap")}<span>Tous les élèves</span><em>${S.sts.length}</em></button>
+<button class="fdsr${sf === "all" ? " on" : ""}" onclick="V.stuF('all')">${ic("cap")}<span>Tous les clients</span><em>${S.sts.length}</em></button>
 <button class="fdsr${sf === "none" ? " on" : ""}" onclick="V.stuF('none')">${ic("list")}<span>Sans dossier</span><em>${nNone}</em></button>
 <div class="fdsl">${V.fdVisible(fd, "students").map((f) => `<div class="fdsr${sf === String(f.id) ? " on" : ""}${f.depth ? " sub" : ""}${f.children ? " par" : ""}" style="--d:${f.depth}" onclick="${f.children ? `V.stuFp(${f.id})` : `V.stuF(${f.id})`}" title="${e(f.path)}">${f.children ? `<button class="fdcar${C[f.id] ? " op" : ""}" onclick="V.fdToggle(event,'students',${f.id})">${ic("chev")}</button>` : '<span class="fdcar0"></span>'}${ic("folder")}<span>${e(f.name)}</span><em>${f.total ?? f.n ?? 0}</em><i class="fdsops"><button class="mb" title="Sous-dossier" onclick="event.stopPropagation();V.fdNew('students',${f.id})">${ic("plus")}</button><button class="mb" title="Renommer / déplacer" onclick="event.stopPropagation();V.fdRen('students',${f.id})">${ic("edit")}</button><button class="mb d" title="Supprimer" onclick="event.stopPropagation();V.fdDel('students',${f.id})">${ic("trash")}</button></i></div>`).join("")}</div>
-${fd.length ? "" : `<div class="fdsempty">Créez des dossiers (ex. <b>B2B</b>) puis des sous-dossiers (<b>Santé</b>, <b>École</b>…) pour ranger vos élèves.</div>`}
+${fd.length ? "" : `<div class="fdsempty">Créez des dossiers (ex. <b>B2B</b>) puis des sous-dossiers (<b>Santé</b>, <b>École</b>…) pour ranger vos clients.</div>`}
 <button class="fdsnew" onclick="V.fdNew('students',0)">${ic("plus")} Nouveau dossier</button></aside>`;
           const fol = by[+sf];
-          const bar = fol ? V.fdBar(fd, fol, "students", (id) => `V.stuF(${id})`, "javascript:V.stuF('all')", "Élèves") : "";
+          const bar = fol ? V.fdBar(fd, fol, "students", (id) => `V.stuF(${id})`, "javascript:V.stuF('all')", "Clients") : "";
           const allOn = sts.length > 0 && sts.every((x) => sel.has(x.id));
           const selbar = `<div class="stusel${sel.size ? " on" : ""}"><b>${sel.size} sélectionné${sel.size > 1 ? "s" : ""}</b><span class="mut">Déplacer vers :</span><select id="ssfd"><option value="">— Sans dossier —</option>${fd.filter((f) => !f.children).map((f) => `<option value="${f.id}"${fol && fol.id === f.id ? " selected" : ""}>${e(f.path)}</option>`).join("")}</select><button class="p" onclick="V.stuMove()">${ic("folder")} Déplacer</button><button class="s" onclick="window._SSEL=new Set();V.stuRender()">Annuler</button></div>`;
           const rows = sts
@@ -8869,9 +8869,9 @@ ${fd.length ? "" : `<div class="fdsempty">Créez des dossiers (ex. <b>B2B</b>) p
               return `<tr class="cl" onclick="V.stuOpen(${x.id})"><td class="ck" onclick="event.stopPropagation()"><input type="checkbox"${sel.has(x.id) ? " checked" : ""} onchange="V.stuSel(${x.id},this.checked)"></td><td><span class="stnm">${e(x.name)}${x.prenom ? " " + e(x.prenom) : ""}</span>${ft}</td><td class="mut">${e(x.phone || x.email || "—")}</td><td class="num">${a.n}</td><td class="num">${money(a.paid)} <span class="mut">/ ${money(a.tot)}</span></td><td>${a.tot ? `<span class="pb ${pc < 100 && a.late ? "bad" : ""}"><b><u style="width:${Math.min(100, pc)}%"></u></b></span> ${pc} %` : '<span class="mut">—</span>'}${a.late ? `<br><span class="bd er">${a.late} ${T("En retard")}</span>` : ""}</td><td onclick="event.stopPropagation()"><select onchange="V.stuStatus(${x.id},this.value)">${["actif", "inactif", "diplômé"].map((s0) => `<option value="${s0}"${(x.status || "actif") == s0 ? " selected" : ""}>${e(s0[0].toUpperCase() + s0.slice(1))}</option>`).join("")}</select></td><td class="num" onclick="event.stopPropagation()"><button class="s d" title="Modifier" onclick="V.stuE(${x.id})">${ic("edit")}</button><button class="g d s" title="Supprimer (efface aussi ses inscriptions et tranches)" onclick="V.stuDel(${x.id}, this)">${ic("trash")}</button></td></tr>`;
             })
             .join("");
-          const empty = sf === "all" ? "Aucun élève. Créez le premier élève puis inscrivez-le à une formation (onglet Formations)." : sf === "none" ? "Tous vos élèves sont rangés dans un dossier." : "Ce dossier est vide. Cochez des élèves dans « Tous les élèves » puis « Déplacer », ou créez un élève ici.";
-          const table = `${bar}${selbar}<div class="card flush ctbl"><div class="tw"><table><thead><tr><th class="ck"><input type="checkbox"${allOn ? " checked" : ""} title="Tout cocher" onchange="V.stuSelAll(this.checked)"></th><th>Élève</th><th>Contact</th><th class="num">Inscriptions</th><th class="num">Encaissé / Total</th><th>Avancement</th><th>Statut</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan=8 class="empty">${empty}</td></tr>`}</tbody></table></div></div>`;
-          M(T("Élèves"), `<button class="p" onclick="V.newStu()">${ic("plus")} ${T("Nouvel élève")}</button>`, S.kpis + S.tabs + `<div class="stulay">${side}<div class="stumain">${table}</div></div>`);
+          const empty = sf === "all" ? "Aucun client. Créez le premier client puis inscrivez-le à une formation (onglet Formations)." : sf === "none" ? "Tous vos clients sont rangés dans un dossier." : "Ce dossier est vide. Cochez des clients dans « Tous les clients » puis « Déplacer », ou créez un client ici.";
+          const table = `${bar}${selbar}<div class="card flush ctbl"><div class="tw"><table><thead><tr><th class="ck"><input type="checkbox"${allOn ? " checked" : ""} title="Tout cocher" onchange="V.stuSelAll(this.checked)"></th><th>Client</th><th>Contact</th><th class="num">Inscriptions</th><th class="num">Encaissé / Total</th><th>Avancement</th><th>Statut</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan=8 class="empty">${empty}</td></tr>`}</tbody></table></div></div>`;
+          M(T("Clients"), `<button class="p" onclick="V.newStu()">${ic("plus")} ${T("Nouveau client")}</button>`, S.kpis + S.tabs + `<div class="stulay">${side}<div class="stumain">${table}</div></div>`);
           V.fdQuiet(window._stuQuiet);
           window._stuQuiet = 1; // les clics suivants (dossier, case à cocher) ne rejouent pas l'animation d'ouverture
         },
@@ -8890,7 +8890,7 @@ ${fd.length ? "" : `<div class="fdsempty">Créez des dossiers (ex. <b>B2B</b>) p
           const v = $("#ssfd").value;
           const r = await api("students/move", "POST", { ids, folder_id: v ? +v : null });
           if (r && r.error) return toast("Échec : " + r.error);
-          toast(ids.length + " élève" + (ids.length > 1 ? "s" : "") + " déplacé" + (ids.length > 1 ? "s" : ""));
+          toast(ids.length + " client" + (ids.length > 1 ? "s" : "") + " déplacé" + (ids.length > 1 ? "s" : ""));
           window._SSEL = new Set();
           route();
         },
@@ -8899,16 +8899,16 @@ ${fd.length ? "" : `<div class="fdsempty">Créez des dossiers (ex. <b>B2B</b>) p
           return ["folder_id", "Dossier", "select", [["", "— Sans dossier —"], ...fd.filter((f) => !f.children).map((f) => [f.id, f.path || f.name])]];
         },
         stuOpen(id) { location.hash = "#student/" + id; },
-        // v6.12 : rendez-vous depuis la fiche élève (même formulaire que pour un contact)
+        // v6.12 : rendez-vous depuis la fiche client (même formulaire que pour un contact)
         async stuRdv(id) {
           const s = await api("students/" + id);
-          if (!s || !s.id) return toast("Élève introuvable");
+          if (!s || !s.id) return toast("Client introuvable");
           const nm = [s.name, s.prenom].filter(Boolean).join(" ");
-          V.appForm(null, null, null, null, { name: nm, title: "RDV — " + nm, note: "Élève : " + nm, email: s.email, phone: s.phone, whatsapp: s.whatsapp });
+          V.appForm(null, null, null, null, { name: nm, title: "RDV — " + nm, note: "Client : " + nm, email: s.email, phone: s.phone, whatsapp: s.whatsapp });
         },
         stuStatus(i, s) { api("students/" + i, "PUT", { status: s }).then(() => { toast("Statut mis à jour"); route(); }); },
         newStu() {
-          form(T("Nouvel élève"), [
+          form(T("Nouveau client"), [
             ["name", "Nom"],
             ["prenom", "Prénom"],
             ["phone", "Téléphone"],
@@ -8921,8 +8921,8 @@ ${fd.length ? "" : `<div class="fdsempty">Créez des dossiers (ex. <b>B2B</b>) p
         },
         async stuE(i) {
           const s = await api("students/" + i);
-          if (!s || !s.id) return toast("Élève introuvable");
-          form(T("Modifier l'élève"), [
+          if (!s || !s.id) return toast("Client introuvable");
+          form(T("Modifier le client"), [
             ["name", "Nom"],
             ["prenom", "Prénom"],
             ["phone", "Téléphone"],
@@ -8934,10 +8934,10 @@ ${fd.length ? "" : `<div class="fdsempty">Créez des dossiers (ex. <b>B2B</b>) p
           ], (b) => api("students/" + i, "PUT", { ...b, folder_id: b.folder_id ? +b.folder_id : null }), s);
         },
         async stuDel(i, btn) {
-          if (!confirm("Supprimer cet élève ? Ses inscriptions et leurs tranches seront effacées.")) return;
+          if (!confirm("Supprimer ce client ? Ses inscriptions et leurs tranches seront effacées.")) return;
           const r = await api("students/" + i, "DELETE");
           if (r && r.error) return toast("Erreur : " + r.error);
-          toast("Élève supprimé");
+          toast("Client supprimé");
           route();
         },
         newForm() {
@@ -8970,7 +8970,7 @@ ${fd.length ? "" : `<div class="fdsempty">Créez des dossiers (ex. <b>B2B</b>) p
         },
         async newEnr(sid) {
           const fs = (await apiList("formations")).filter((f) => +f.active);
-          if (!fs.length) return toast("Créez d'abord une formation (Élèves · onglet Formations).");
+          if (!fs.length) return toast("Créez d'abord une formation (Clients · onglet Formations).");
           form(
             T("Nouvelle inscription"),
             [
@@ -9024,10 +9024,10 @@ ${fd.length ? "" : `<div class="fdsempty">Créez des dossiers (ex. <b>B2B</b>) p
           toast("Inscription supprimée");
           route();
         },
-        // ===== fiche élève : coordonnées + inscriptions + échéanciers =====
+        // ===== fiche client : coordonnées + inscriptions + échéanciers =====
         async student(id) {
           const s = await api("students/" + id);
-          if (!s || !s.id) return M("Introuvable", "", '<div class="card empty">Cet élève n’existe plus.</div>');
+          if (!s || !s.id) return M("Introuvable", "", '<div class="card empty">Ce client n’existe plus.</div>');
           const [fs, ens, inst] = await Promise.all([apiList("formations"), apiList("enrollments"), apiList("installments")]);
           const tj = today();
           const fById = {};
@@ -9044,7 +9044,7 @@ ${fd.length ? "" : `<div class="fdsempty">Créez des dossiers (ex. <b>B2B</b>) p
               else if (t.due && t.due < tj) late++;
             });
           });
-          const A = `<a href="#students"><button title="Retour aux élèves">${ic("back")}</button></a>`;
+          const A = `<a href="#students"><button title="Retour aux clients">${ic("back")}</button></a>`;
           const phR = await api("students/" + id + "/photo").catch(() => ({}));
           const photo = (phR && phR.photo) || "";
           const pc = tot ? Math.round((100 * paid) / tot) : 0;
@@ -9076,18 +9076,18 @@ ${fd.length ? "" : `<div class="fdsempty">Créez des dossiers (ex. <b>B2B</b>) p
           };
           // v6.12 : même présentation que la fiche contact — en-tête (photo, statut, coordonnées, Actions) puis Détails
           const ini = (String(s.name || "?").charAt(0) + String(s.prenom || "").charAt(0)).toUpperCase();
-          const stSel = `<select class="cst" onchange="V.stuStatus(${id},this.value)" title="Statut de l'élève">${["actif", "inactif", "diplômé"].map((s0) => `<option value="${s0}"${(s.status || "actif") == s0 ? " selected" : ""}>${e(s0[0].toUpperCase() + s0.slice(1))}</option>`).join("")}</select>`;
+          const stSel = `<select class="cst" onchange="V.stuStatus(${id},this.value)" title="Statut du client">${["actif", "inactif", "diplômé"].map((s0) => `<option value="${s0}"${(s.status || "actif") == s0 ? " selected" : ""}>${e(s0[0].toUpperCase() + s0.slice(1))}</option>`).join("")}</select>`;
           const hero = `<div class="cfh"><div class="cfh-id"><button type="button" class="cfh-av" title="${photo ? "Changer la photo" : "Ajouter une photo"}" onclick="V.cfPhoto(${id},'students')">${photo ? `<img src="${e(photo)}" alt="">` : e(ini)}<span class="cfh-cam">${ic("plus")}</span>${photo ? `<span class="cfh-del" title="Supprimer la photo" onclick="event.stopPropagation();V.cfPhotoDel(${id},'students')">${ic("x")}</span>` : ""}</button><div class="cfh-idt"><div class="cfh-row1">${stSel}</div><div class="cfh-meta">${s.email ? `<a href="mailto:${e(s.email)}">${ic("mail")}${e(s.email)}</a>` : ""}${s.whatsapp || s.phone ? `<span>${ic("wa")}${e(s.whatsapp || s.phone)}</span>` : ""}</div></div></div><div class="cfh-act">${this.dd("ddst", "Actions", "list", [
             { ic: "plus", lb: T("Nouvelle inscription"), fn: `V.newEnr(${id})`, cls: "p" },
-            { ic: "edit", lb: "Modifier l'élève", fn: `V.stuE(${id})` },
+            { ic: "edit", lb: "Modifier le client", fn: `V.stuE(${id})` },
           ].concat(
             (s.whatsapp || s.phone) && can("wa") ? [{ ic: "wa", lb: "Message WhatsApp", fn: `V.waGo('${e(String(s.whatsapp || s.phone).replace(/['"\\]/g, ""))}')` }] : [],
             String(s.email || "").trim() && can("mail") ? [{ ic: "mail", lb: "Envoyer un email", fn: `V.mailCompose({to:'${e(String(s.email).trim().replace(/['"\\]/g, ""))}'})` }] : [],
             can("cal") ? [{ ic: "clock", lb: "Programmer un rendez-vous", fn: `V.stuRdv(${id})` }] : [],
-            [{ ic: "trash", lb: "Supprimer l'élève", fn: `V.stuDel(${id})`, cls: "d" }],
+            [{ ic: "trash", lb: "Supprimer le client", fn: `V.stuDel(${id})`, cls: "d" }],
           ), "p")}</div></div>`;
           const dR = (l, v) => `<div class="cfrow"><span class="mut">${l}</span><span>${v}</span></div>`;
-          const det = [s.prenom ? dR("Prénom", e(s.prenom)) : "", s.phone ? dR("Téléphone", e(s.phone)) : "", s.whatsapp ? dR("Numéro WhatsApp", e(s.whatsapp)) : "", s.email ? dR("Adresse email", `<a href="mailto:${e(s.email)}">${e(s.email)}</a>`) : "", dR("Statut", e((s.status || "actif")[0].toUpperCase() + (s.status || "actif").slice(1))), s.created ? dR("Élève depuis", fd(s.created)) : ""].join("");
+          const det = [s.prenom ? dR("Prénom", e(s.prenom)) : "", s.phone ? dR("Téléphone", e(s.phone)) : "", s.whatsapp ? dR("Numéro WhatsApp", e(s.whatsapp)) : "", s.email ? dR("Adresse email", `<a href="mailto:${e(s.email)}">${e(s.email)}</a>`) : "", dR("Statut", e((s.status || "actif")[0].toUpperCase() + (s.status || "actif").slice(1))), s.created ? dR("Client depuis", fd(s.created)) : ""].join("");
           const detCard = `<div class="card cfdet"><h3>Détails</h3><div class="cfgrid">${det}</div>${s.notes ? `<div class="cfnt"><span class="cfnl">Notes</span>${e(s.notes)}</div>` : ""}</div>`;
           const body =
             hero + detCard +
@@ -9095,7 +9095,7 @@ ${fd.length ? "" : `<div class="fdsempty">Créez des dossiers (ex. <b>B2B</b>) p
             "" +
             (mine.length
               ? mine.map(enrCard).join("")
-              : `<div class="card empty">Aucune inscription pour cet élève. Créez une formation (onglet Formations) puis « Nouvelle inscription » : paiement complet en une fois, ou échéancier de tranches généré automatiquement.</div>`);
+              : `<div class="card empty">Aucune inscription pour ce client. Créez une formation (onglet Formations) puis « Nouvelle inscription » : paiement complet en une fois, ou échéancier de tranches généré automatiquement.</div>`);
           M(e(s.name) + (s.prenom ? " " + e(s.prenom) : ""), A, body);
         },
         async newC() {
@@ -11935,7 +11935,7 @@ POST { "action": "book", "date": "2026-12-18", "time": "10:00",
         },
         async appForm(id, day0, time0, contactId, pre) {
           const c = await apiList("contacts");
-          // v6.12 : RDV depuis une fiche élève — objet pré-rempli, client retrouvé par email ou téléphone s'il existe
+          // v6.12 : RDV depuis une fiche client — objet pré-rempli, client retrouvé par email ou téléphone s'il existe
           if (pre && !contactId) {
             const dg = (v) => String(v || "").replace(/\D/g, "").slice(-9);
             const em = String(pre.email || "").trim().toLowerCase(), ph = [dg(pre.phone), dg(pre.whatsapp)].filter((v) => v.length >= 8);
@@ -11957,7 +11957,7 @@ POST { "action": "book", "date": "2026-12-18", "time": "10:00",
             (b) => {
               const start = (b.date || st0.slice(0, 10)) + " " + (b.time || st0.slice(11, 16));
               const body = { start, contact_id: b.contact_id || contactId || null, title: b.title, duration: b.duration, note: b.note };
-              // élève sans client choisi : le serveur retrouve le contact (téléphone / email) ou le crée au nom de l'élève
+              // client sans client choisi : le serveur retrouve le contact (téléphone / email) ou le crée au nom du client
               if (!body.contact_id && pre) Object.assign(body, { contact_name: pre.name || "", phone: pre.phone || pre.whatsapp || "", email: pre.email || "" });
               return id ? api("appointments/" + id, "PUT", body) : api("appointments", "POST", body);
             },
@@ -12939,7 +12939,7 @@ POST { "action": "book", "date": "2026-12-18", "time": "10:00",
         const seq = ++_ROUTE_SEQ;
         route._nk = key;
         // v5.4 : garde d'accès — une rubrique non autorisée pour ce compte renvoie à la première rubrique permise
-        // v5.33 : les fiches élève (#student/ID) relèvent de la rubrique Élèves
+        // v5.33 : les fiches client (#student/ID) relèvent de la rubrique Clients
         const sec = h.startsWith("contact/") ? "contacts" : h.startsWith("student/") ? "students" : h.startsWith("wf/") || h.startsWith("suivi/") ? "n8n" : h;
         if (V[h] && !can(sec)) {
           route._busy = null;

@@ -5,13 +5,14 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import tls from 'node:tls';
 import net from 'node:net';
+import dns from 'node:dns';
 import { DatabaseSync } from 'node:sqlite';
 
 const env = process.env;
 // v5.24 : identifiants jamais par défaut — KEY et ADMIN_PASS sont résolus dans resolveSecrets()
 // (appelée après l'ouverture de la base, avant la création des comptes et le démarrage du serveur).
 // Tant qu'ils ne sont pas résolus, ils restent vides : aucune requête n'est servie avant (listen est après).
-const VERSION = '6.12.0';
+const VERSION = '6.16.0';
 let KEY = env.API_KEY && env.API_KEY !== 'change-me' ? env.API_KEY : ''; // complétée par resolveSecrets() si vide
 let ADMIN_PASS = env.ADMIN_PASS && env.ADMIN_PASS !== 'admin' ? env.ADMIN_PASS : ''; // idem — « admin » refusé
 // v6.12 : empreinte (scrypt) du mot de passe de secours — le mot de passe généré n'est PLUS stocké en clair en base
@@ -53,13 +54,41 @@ const ADMIN_USER = env.ADMIN_USER || 'admin';
 // table settings (clé « auth_secret »). Changer le mot de passe admin n'invalide plus les sessions.
 let AUTH_SECRET = null; // tampon secret — posé par resolveSecrets() au démarrage
 const sign = pl => crypto.createHmac('sha256', AUTH_SECRET).update(pl).digest('base64url');
+// v6.16 : comparaison en temps constant (clé API, signatures de session, jetons de webhook) —
+// les deux valeurs sont d'abord hachées pour avoir la même longueur (timingSafeEqual l'exige).
+const safeEq = (a, b) => { const x = String(a ?? ''), y = String(b ?? ''); if (!x || !y) return false; return crypto.timingSafeEqual(crypto.createHash('sha256').update(x).digest(), crypto.createHash('sha256').update(y).digest()); };
+// v6.16 : sessions révocables. Chaque jeton porte un identifiant unique (j) et sa date d'émission (iat).
+//  - REVOKED_J : jetons révoqués un par un (déconnexion), jusqu'à leur expiration ;
+//  - REVOKED_U : par utilisateur, date avant laquelle tous ses jetons sont refusés (mot de passe changé…).
+// Les deux listes sont gardées en mémoire et enregistrées dans la table auth_revoked (voir loadRevocations).
+const SESSION_MS = 30 * 864e5;
+const REVOKED_J = new Map(), REVOKED_U = new Map();
 // Le token contient l'utilisateur, son id et son rôle — signé, valable 30 jours
-const makeToken = u => { const pl = Buffer.from(JSON.stringify({ u: u.username, uid: u.id, role: u.role, exp: Date.now() + 30 * 864e5 })).toString('base64url'); return pl + '.' + sign(pl); };
+const makeToken = u => { const now = Date.now(); const pl = Buffer.from(JSON.stringify({ u: u.username, uid: u.id, role: u.role, j: crypto.randomBytes(12).toString('hex'), iat: now, exp: now + SESSION_MS })).toString('base64url'); return pl + '.' + sign(pl); };
 const tokenUser = t => {
   if (!t || !t.includes('.')) return null;
   const [pl, s] = t.split('.');
-  try { if (sign(pl) !== s) return null; const o = JSON.parse(Buffer.from(pl, 'base64url').toString()); return o.exp > Date.now() ? o : null; } catch { return null; }
+  try {
+    if (!safeEq(sign(pl), s)) return null;
+    const o = JSON.parse(Buffer.from(pl, 'base64url').toString());
+    if (!(o.exp > Date.now())) return null;
+    if (o.j && REVOKED_J.has(o.j)) return null;
+    const ua = REVOKED_U.get(String(o.uid ?? 'admin'));
+    if (ua && (o.iat || 0) < ua) return null; // jetons émis avant v6.16 (sans iat) : refusés après une révocation
+    return o;
+  } catch { return null; }
 };
+// v6.16 : attribut Secure sur le cookie de session dès que le CRM est servi en HTTPS
+// (directement, ou derrière le proxy de Coolify qui transmet X-Forwarded-Proto: https).
+// COOKIE_SECURE=1 le force toujours, COOKIE_SECURE=0 le désactive (accès en http:// sur un réseau local).
+const COOKIE_SECURE = String(env.COOKIE_SECURE || 'auto').trim().toLowerCase();
+const isHttps = req => {
+  if (['1', 'true', 'yes', 'on'].includes(COOKIE_SECURE)) return true;
+  if (['0', 'false', 'no', 'off'].includes(COOKIE_SECURE)) return false;
+  return !!(req.socket && req.socket.encrypted) || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https' || /^https:\/\//i.test(env.PUBLIC_URL || '');
+};
+const setAuthCookie = (req, res, val, maxAge) => res.setHeader('Set-Cookie', 'crm_auth=' + val + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + (isHttps(req) ? '; Secure' : ''));
+const clearAuthCookie = (req, res) => setAuthCookie(req, res, '', 0);
 const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').map(x => x.trim()).filter(Boolean).map(x => { const i = x.indexOf('='); return [x.slice(0, i), decodeURIComponent(x.slice(i + 1))]; }));
 
 // v5.24 : sécurité extraite dans src/security.mjs — hash scrypt, anti-bruteforce, CSRF, sanitize HTML, en-têtes
@@ -70,7 +99,14 @@ const maskKey = s => maskSecret(s, KEY); // v5.24 : masque la clé API (et ?key=
 // L'avertissement (log console) n'est émis qu'une fois par heure pour ne pas polluer les logs.
 let KEYURL_WARN = 0;
 const warnKeyUrl = () => { if (Date.now() - KEYURL_WARN > 3600000) { KEYURL_WARN = Date.now(); console.warn('Clé API passée dans l\u2019URL (?key=/?token=) : DÉPRÉCIÉ — utilisez l\u2019en-tête Authorization: Bearer ' + '(l\u2019URL avec clé finit dans les journaux d\u2019accès et les historiques de navigateur).'); } };
-const isAuthed = (req, q) => req.headers.authorization === 'Bearer ' + KEY || (q.get('key') === KEY && (warnKeyUrl(), true)) || !!tokenUser(cookies(req).crm_auth);
+// v6.16 : la clé dans l'URL est REFUSÉE par défaut (elle finissait dans les journaux d'accès, les
+// historiques et les en-têtes Referer). ALLOW_KEY_IN_URL=1 la réactive temporairement pour d'anciennes
+// intégrations, le temps de les passer à l'en-tête Authorization: Bearer.
+const ALLOW_KEY_IN_URL = ['1', 'true', 'yes', 'on'].includes(String(env.ALLOW_KEY_IN_URL || '').trim().toLowerCase());
+const bearerOf = req => { const h = String(req.headers.authorization || ''); return /^Bearer\s+/i.test(h) ? h.replace(/^Bearer\s+/i, '').trim() : ''; };
+const urlKeyOk = q => ALLOW_KEY_IN_URL && (safeEq(q.get('key'), KEY) || safeEq(q.get('token'), KEY)) && (warnKeyUrl(), true);
+const isKeyReq = (req, q) => !!KEY && (safeEq(bearerOf(req), KEY) || urlKeyOk(q));
+const isAuthed = (req, q) => isKeyReq(req, q) || !!tokenUser(cookies(req).crm_auth);
 
 // ---------- v5.4 : rôles & accès par rubrique ----------
 // L'admin voit tout (« all »). Un utilisateur ne voit que les rubriques cochées par l'admin
@@ -82,7 +118,7 @@ const normPerms = v => { try { const a = Array.isArray(v) ? v : JSON.parse(v || 
 const permsOf = u => (u.role === 'admin' ? ['all'] : normPerms(u.perms));
 // Identité de la requête : clé API (= admin, pour n8n/agents) OU session d'un utilisateur de la table users
 const authOf = async (req, q) => {
-  if (req.headers.authorization === 'Bearer ' + KEY || q.get('key') === KEY) return { via: 'key', user: ADMIN_USER, dname: null, uid: null, role: 'admin', perms: ['all'] };
+  if (isKeyReq(req, q)) return { via: 'key', user: ADMIN_USER, dname: null, uid: null, role: 'admin', perms: ['all'] };
   const t = tokenUser(cookies(req).crm_auth);
   if (!t) return null;
   if (!t.uid) return t.role === 'admin' ? { via: 'session', user: t.u, dname: null, uid: null, role: 'admin', perms: ['all'] } : null;
@@ -157,6 +193,60 @@ const norm = u => { u = (u || '').trim(); if (!u) return ''; if (!/^https?:\/\//
 let hookOrigin = ''; try { hookOrigin = HOOK ? new URL(HOOK).origin : ''; } catch {}
 const N8N_BASE = norm(env.N8N_API_URL || env.N8N_URL || env.N8N_BASE_URL || env.N8N_HOST || env.N8N_INSTANCE_URL || hookOrigin);
 const N8N_KEY = env.N8N_API_KEY || env.N8N_KEY || env.N8N_API_TOKEN || '';
+
+// ---------- v6.16 : protection SSRF des webhooks saisis dans l'interface (Cold Emailing) ----------
+// Un utilisateur qui a la rubrique Cold Emailing pouvait faire appeler par le serveur n'importe quelle
+// adresse (localhost, réseau Docker interne, métadonnées du cloud 169.254.169.254…). Désormais, les
+// adresses internes sont refusées, sauf pour les hôtes de confiance : celui de n8n (N8N_URL / webhook
+// configuré) et ceux listés dans OUTBOUND_ALLOW_HOSTS (séparés par des virgules, ex. « n8n,n8n.local »).
+const BLOCKED_NETS = new net.BlockList();
+for (const [a, b] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 4], ['240.0.0.0', 4]]) BLOCKED_NETS.addSubnet(a, b, 'ipv4');
+for (const [a, b] of [['::', 128], ['::1', 128], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8], ['64:ff9b::', 96]]) BLOCKED_NETS.addSubnet(a, b, 'ipv6');
+const isBlockedIp = ip => {
+  const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip); // IPv4 encapsulée dans IPv6
+  if (m) return BLOCKED_NETS.check(m[1], 'ipv4');
+  const fam = net.isIP(ip);
+  return fam ? BLOCKED_NETS.check(ip, fam === 6 ? 'ipv6' : 'ipv4') : true;
+};
+const TRUSTED_HOSTS = new Set([N8N_BASE, HOOK, ...String(env.OUTBOUND_ALLOW_HOSTS || '').split(',')].map(h => { h = String(h || '').trim(); if (!h) return ''; try { return new URL(/^https?:\/\//i.test(h) ? h : 'http://' + h).hostname.toLowerCase(); } catch { return ''; } }).filter(Boolean));
+const isTrustedHost = h => TRUSTED_HOSTS.has(String(h || '').toLowerCase().replace(/^\[|\]$/g, ''));
+// Vérifie une URL saisie par un utilisateur : renvoie '' si elle est acceptable, sinon le motif du refus.
+async function outboundUrlError(raw) {
+  let u; try { u = new URL(String(raw || '').trim()); } catch { return 'adresse invalide'; }
+  if (!['http:', 'https:'].includes(u.protocol)) return 'seules les adresses http:// et https:// sont acceptées';
+  if (u.username || u.password) return 'identifiants dans l\u2019adresse refusés';
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (isTrustedHost(host)) return '';
+  let addrs = [];
+  if (net.isIP(host)) addrs = [host];
+  else { try { addrs = (await dns.lookup(host, { all: true, verbatim: true })).map(x => x.address); } catch { return 'nom de domaine introuvable (' + host + ')'; } }
+  if (!addrs.length || addrs.some(isBlockedIp)) return 'adresse interne ou privée refusée (' + host + ') — ajoutez cet hôte à OUTBOUND_ALLOW_HOSTS s\u2019il est de confiance';
+  return '';
+}
+// Dispatcher réseau du module Cold Emailing : même contrôle au moment de la connexion, ce qui couvre
+// aussi les redirections et un DNS qui changerait de réponse entre la vérification et l'appel.
+const guardedLookup = (hostname, opts, cb) => {
+  if (typeof opts === 'function') { cb = opts; opts = {}; }
+  dns.lookup(hostname, { ...opts, all: true }, (err, list) => {
+    if (err) return cb(err);
+    const ok = isTrustedHost(hostname) ? list : list.filter(x => !isBlockedIp(x.address));
+    if (!ok.length) { const e = new Error('SSRF : adresse interne refusée (' + hostname + ')'); e.code = 'EBLOCKED'; return cb(e); }
+    if (opts && opts.all) return cb(null, ok);
+    return cb(null, ok[0].address, ok[0].family);
+  });
+};
+let COLD_DISPATCH = {};
+try {
+  const { Agent, buildConnector } = await import('undici');
+  const baseConnect = buildConnector({ lookup: guardedLookup });
+  // une adresse IP écrite en clair ne passe pas par la résolution DNS : contrôlée ici avant la connexion
+  const connect = (opts, cb) => {
+    const h = String(opts.hostname || '').replace(/^\[|\]$/g, '');
+    if (net.isIP(h) && !isTrustedHost(h) && isBlockedIp(h)) { const e = new Error('SSRF : adresse interne refusée (' + h + ')'); e.code = 'EBLOCKED'; return cb(e, null); }
+    return baseConnect(opts, cb);
+  };
+  COLD_DISPATCH = { dispatcher: new Agent({ connections: 8, keepAliveTimeout: 30000, connect }) };
+} catch {}
 
 // ---------- base de données : PostgreSQL permanent si POSTGRES_URL, sinon SQLite (volume /data) — module src/db.mjs ----------
 import { initDb } from './src/db.mjs';
@@ -346,6 +436,46 @@ const origin0 = () => (env.PUBLIC_URL || '').replace(/\/+$/, '') || 'http://loca
 // et tous les utilitaires (getSetting, logSys, hashPass) sont définis ; AVANT la création des comptes
 // et le démarrage du serveur. Aucune requête ne peut être servie avec des identifiants par défaut.
 await resolveSecrets();
+
+// ---------- v6.16 : révocation des sessions (déconnexion réelle, mot de passe changé) ----------
+// Table auth_revoked : k = « j:<id du jeton> » (v = expiration du jeton) ou « u:<id utilisateur> »
+// (v = date avant laquelle ses jetons sont refusés). Les lignes périmées sont purgées au démarrage
+// et toutes les 6 heures.
+// jeton révoqué : inutile après son expiration · révocation d'un utilisateur : inutile après 30 jours
+const purgeRevocations = () => { const now = Date.now(); return run("DELETE FROM auth_revoked WHERE (k LIKE 'j:%' AND v < ?) OR (k LIKE 'u:%' AND v < ?)", now, now - SESSION_MS); };
+async function loadRevocations() {
+  try {
+    await run('CREATE TABLE IF NOT EXISTS auth_revoked (k TEXT PRIMARY KEY, v BIGINT NOT NULL)');
+    await purgeRevocations();
+    for (const row of await all('SELECT k, v FROM auth_revoked')) {
+      const k = String(row.k), v = Number(row.v);
+      if (k.startsWith('j:')) { if (v > Date.now()) REVOKED_J.set(k.slice(2), v); }
+      else if (k.startsWith('u:')) REVOKED_U.set(k.slice(2), v);
+    }
+  } catch (e) { console.error('auth_revoked : ' + e.message); }
+}
+// RETURNING k explicite : sur PostgreSQL, run() ajoute sinon « RETURNING id » (colonne absente de cette table)
+const saveRevocation = (k, v) => all('INSERT INTO auth_revoked(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v RETURNING k', k, v).catch(e => console.error('auth_revoked : ' + e.message));
+// Révoque le jeton présenté (déconnexion). Un ancien jeton sans identifiant révoque toutes les sessions de l'utilisateur.
+async function revokeToken(t) {
+  const o = tokenUser(t);
+  if (!o) return;
+  if (o.j) { REVOKED_J.set(o.j, o.exp); await saveRevocation('j:' + o.j, o.exp); }
+  else await revokeUser(o.uid);
+}
+// Ferme toutes les sessions ouvertes d'un utilisateur (null = compte admin de secours sans id).
+async function revokeUser(uid) {
+  const k = String(uid ?? 'admin'), now = Date.now();
+  REVOKED_U.set(k, now);
+  await saveRevocation('u:' + k, now);
+}
+await loadRevocations();
+setInterval(() => {
+  const now = Date.now();
+  for (const [j, exp] of REVOKED_J) if (exp < now) REVOKED_J.delete(j);
+  for (const [u, ts] of REVOKED_U) if (ts < now - SESSION_MS) REVOKED_U.delete(u);
+  purgeRevocations().catch(() => {});
+}, 6 * 3600000).unref();
 await bootstrapUsers();
 
 // ---------- v5.24 : mode licence simple (OPTIONNEL, désactivé par défaut) ----------
@@ -1978,7 +2108,7 @@ const xlsxParse = buf => {
 };
 
 // ---------- MCP CRM (Model Context Protocol) : vos agents IA lisent et modifient le CRM ----------
-// Endpoint : POST /mcp?token=API_KEY  (JSON-RPC 2.0, transport « streamable HTTP » sans état)
+// Endpoint : POST /mcp  (en-tête Authorization: Bearer API_KEY)  (JSON-RPC 2.0, transport « streamable HTTP » sans état)
 // v5.29 : numérotation et PDF des devis/factures — au niveau module pour les routes HTTP ET le serveur MCP
 const invoiceNum = async type0 => {
   const y = new Date().getUTCFullYear();
@@ -2697,7 +2827,7 @@ const mcpCall = async (name, a = {}) => {
       if (!tgt) return { error: 'Utilisateur introuvable (id ' + a.id + ').' };
       const lastAdmin = (await one("SELECT COUNT(*) n FROM users WHERE role='admin' AND active=1")).n <= 1 && tgt.role === 'admin' && tgt.active == 1;
       if (a.dname !== undefined) await run('UPDATE users SET dname=? WHERE id=?', String(a.dname).trim().slice(0, 80) || null, a.id);
-      if (a.pass) { if (String(a.pass).length < 4) return { error: 'Mot de passe : 4 caractères minimum.' }; await run('UPDATE users SET pass=? WHERE id=?', hashPass(a.pass), a.id); }
+      if (a.pass) { if (String(a.pass).length < 4) return { error: 'Mot de passe : 4 caractères minimum.' }; await run('UPDATE users SET pass=? WHERE id=?', hashPass(a.pass), a.id); await revokeUser(a.id); /* v6.16 : ferme ses sessions ouvertes */ }
       if (a.role !== undefined && ['admin', 'user'].includes(a.role) && a.role !== tgt.role) {
         if (lastAdmin && a.role !== 'admin') return { error: "Impossible : c'est le dernier administrateur actif." };
         await run('UPDATE users SET role=?,perms=? WHERE id=?', a.role, a.role === 'admin' ? '["all"]' : JSON.stringify(DEF_PERMS), a.id);
@@ -2790,7 +2920,7 @@ const mcpResp = async m => {
 const publicOrigin = () => (env.PUBLIC_URL || '').replace(/\/+$/, '') || _ORIGIN || 'http://localhost:' + PORT;
 AGENTS = createAgents({ env, run, all, one, tsStr, getSetting, setSetting, notify, logSys, origin: publicOrigin, DISPATCH, addMsg, aiMeta, withMcp, randomHex: n => crypto.randomBytes(n).toString('hex') });
 foldReload().catch(() => {});
-COLD = createCold({ env, foldTree, foldDesc, foldReload, run, all, one, insert, update, tsStr, getSetting, setSetting, notify, emit, logSys, sanitizeHtml, smtpCfg, htmlText, coldToken, origin: publicOrigin, redis: RC, DISPATCH, docRead, audit });
+COLD = createCold({ env, foldTree, foldDesc, foldReload, run, all, one, insert, update, tsStr, getSetting, setSetting, notify, emit, logSys, sanitizeHtml, smtpCfg, htmlText, coldToken, origin: publicOrigin, redis: RC, DISPATCH: COLD_DISPATCH.dispatcher ? COLD_DISPATCH : DISPATCH, docRead, audit }); // v6.16 : dispatcher anti-SSRF
 const _gzCache = new Map(); // v6.09 : cache de compression JSON (clé crc32+taille) — le polling ne recompresse plus
 let _idxGz = null, _idxGzM = -1; // v6.09 : gzip du HTML conservé (recalculé seulement si le fichier change)
 http.createServer(async (req, res) => {
@@ -2832,7 +2962,7 @@ http.createServer(async (req, res) => {
       let _ra = null;
       try { _ra = await authOf(req, q); } catch { _ra = isAuthed(req, q) ? {} : null; }
       if (!_ra) {
-        if (cookies(req).crm_auth) res.setHeader('Set-Cookie', 'crm_auth=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+        if (cookies(req).crm_auth) clearAuthCookie(req, res);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         return res.end(LOGIN_PAGE());
       }
@@ -2871,10 +3001,10 @@ http.createServer(async (req, res) => {
     const fm = p.match(/^\/fonts\/(poppins-latin-(?:400|500|600|700)-normal\.woff2)$/);
     if (fm) { try { const f = fs.readFileSync('/app/fonts/node_modules/@fontsource/poppins/files/' + fm[1]); res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'public,max-age=31536000,immutable' }); return res.end(f); } catch { return send(404, {}); } }
     // ----- MCP CRM : connecteur pour agents IA (Claude, ChatGPT, agents n8n, LibreChat…) — POST JSON-RPC 2.0 -----
-    // Authentification : ?token=API_KEY dans l'URL (copiée depuis Paramètres), ou en-tête Authorization: Bearer / x-api-key.
+    // Authentification : en-tête Authorization: Bearer <clé API> ou x-api-key: <clé API>.
+    // v6.16 : ?token= / ?key= dans l'URL refusés, sauf si ALLOW_KEY_IN_URL=1 (anciens clients MCP).
     if (p === '/mcp') {
-      const tk = q.get('token') || q.get('key') || String(req.headers['x-api-key'] || '').trim() || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
-      if (tk !== KEY) return send(401, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'unauthorized — ajoutez ?token=VOTRE_CLE_API à l\'URL (affichée dans Paramètres → MCP CRM) ou l\'en-tête Authorization: Bearer' } });
+      if (!(isKeyReq(req, q) || safeEq(String(req.headers['x-api-key'] || '').trim(), KEY))) return send(401, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'unauthorized — envoyez la clé API dans l\'en-tête Authorization: Bearer VOTRE_CLE_API (ou x-api-key). La clé dans l\'URL (?token=) n\'est plus acceptée.' } });
       if (req.method !== 'POST') return send(405, { error: 'Utilisez POST avec du JSON-RPC 2.0 (protocole MCP)' });
       const body = await readJson(req);
       const msgs = Array.isArray(body) ? body : [body];
@@ -2902,7 +3032,7 @@ http.createServer(async (req, res) => {
       if (lu && lu.active && checkPass(lpw, lu.pass)) {
         loginGuard.reset(ip, lun); // connexion réussie : compteur d'échecs remis à zéro
         await run('UPDATE users SET last_login=? WHERE id=?', tsStr(new Date()), lu.id).catch(() => {});
-        res.setHeader('Set-Cookie', 'crm_auth=' + makeToken(lu) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + 30 * 86400);
+        setAuthCookie(req, res, makeToken(lu), SESSION_MS / 1000);
         return send(200, { ok: 1, role: lu.role });
       }
       // secours administrateur : les identifiants résolus au démarrage (variable ADMIN_PASS valable,
@@ -2916,7 +3046,7 @@ http.createServer(async (req, res) => {
         if (!ad) { try { const ins = await run('INSERT INTO users(username,pass,role,perms,active,created) VALUES(?,?,?,?,1,?)', ADMIN_USER, hashPass(lpw), 'admin', '["all"]', tsStr(new Date())); ad = await one('SELECT * FROM users WHERE id=?', ins.lastInsertRowid); } catch {} }
         if (ad) {
           loginGuard.reset(ip, lun);
-          res.setHeader('Set-Cookie', 'crm_auth=' + makeToken(ad || { username: ADMIN_USER, id: null, role: 'admin' }) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + 30 * 86400);
+          setAuthCookie(req, res, makeToken(ad || { username: ADMIN_USER, id: null, role: 'admin' }), SESSION_MS / 1000);
           return send(200, { ok: 1, role: 'admin' });
         }
       }
@@ -2926,13 +3056,21 @@ http.createServer(async (req, res) => {
       logSys('warn', 'connexion', 'Échec de connexion — identifiant ou mot de passe incorrect', 'identifiant saisi : ' + lun.slice(0, 80) + '\nIP : ' + ip, 'POST /api/auth/login', '');
       return send(401, { error: 'Identifiant ou mot de passe incorrect' });
     }
-    if (p === '/api/auth/logout' && req.method === 'POST') { res.setHeader('Set-Cookie', 'crm_auth=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0'); return send(200, { ok: 1 }); }
+    // v6.16 : la déconnexion révoque réellement le jeton côté serveur (avant : seul le cookie était effacé,
+    // une copie du jeton restait valable 30 jours). « all: true » ferme toutes les sessions de l'utilisateur.
+    if (p === '/api/auth/logout' && req.method === 'POST') {
+      const ck = cookies(req).crm_auth, lo = tokenUser(ck);
+      let all0 = false; try { all0 = !!(await readJson(req)).all; } catch {}
+      if (lo) { if (all0) await revokeUser(lo.uid); else await revokeToken(ck); }
+      clearAuthCookie(req, res);
+      return send(200, { ok: 1 });
+    }
     // ----- webhook public : réception des contacts depuis un formulaire externe (site web, Google Forms, n8n…) -----
     // Le lien complet est affiché dans l'onglet Contacts ; le token dans l'URL tient lieu d'authentification.
     if (p.startsWith('/api/hooks/contact/')) {
       if (!['POST', 'GET'].includes(req.method)) return send(405, { error: 'POST attendu' });
       const tok = await hookToken();
-      if (p !== '/api/hooks/contact/' + tok) return send(401, { error: 'Lien invalide (token incorrect) — recopiez le lien affiché dans Contacts.' });
+      if (!safeEq(p, '/api/hooks/contact/' + tok)) return send(401, { error: 'Lien invalide (token incorrect) — recopiez le lien affiché dans Contacts.' });
       let d2 = {};
       if (req.method === 'GET') { for (const [k, v] of q) d2[k] = v; }
       else {
@@ -2982,7 +3120,7 @@ http.createServer(async (req, res) => {
     if (p.startsWith('/api/hooks/alerts/')) {
       if (!['POST', 'GET'].includes(req.method)) return send(405, { error: 'POST attendu' });
       const atok = await alertToken();
-      if (p !== '/api/hooks/alerts/' + atok) return send(401, { error: 'Lien invalide (token incorrect) — recopiez l\'adresse affichée dans Paramètres → Webhook Alertes.' });
+      if (!safeEq(p, '/api/hooks/alerts/' + atok)) return send(401, { error: 'Lien invalide (token incorrect) — recopiez l\'adresse affichée dans Paramètres → Webhook Alertes.' });
       let d2 = {};
       if (req.method === 'GET') { for (const [k, v] of q) d2[k] = v; }
       else { const raw = (await readRaw(req, 2097152)).toString('utf8'); try { d2 = JSON.parse(raw || '{}'); } catch { try { d2 = Object.fromEntries(new URLSearchParams(raw)); } catch { d2 = {}; } } }
@@ -3015,14 +3153,14 @@ http.createServer(async (req, res) => {
     //  · GET  /api/hooks/cold-workflow/<token>    workflow n8n prêt à importer
     if (p.startsWith('/api/hooks/cold-workflow/')) {
       if (req.method !== 'GET') return send(405, { error: 'GET attendu' });
-      if (p !== '/api/hooks/cold-workflow/' + (await coldToken())) return send(401, { error: 'Lien invalide (token incorrect).' });
+      if (!safeEq(p, '/api/hooks/cold-workflow/' + (await coldToken()))) return send(401, { error: 'Lien invalide (token incorrect).' });
       const buf8 = Buffer.from(JSON.stringify(coldWorkflowJson(), null, 2));
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-length': buf8.length, 'content-disposition': 'attachment; filename="crm-cold-emailing.json"' });
       return res.end(buf8);
     }
     if (p.startsWith('/api/hooks/cold-file/')) {
       const m3 = /^\/api\/hooks\/cold-file\/([^/]+)\/(\d+)$/.exec(p);
-      if (!m3 || m3[1] !== (await coldToken())) return send(401, { error: 'Lien invalide (token incorrect).' });
+      if (!m3 || !safeEq(m3[1], await coldToken())) return send(401, { error: 'Lien invalide (token incorrect).' });
       const did = parseInt(m3[2], 10);
       if (!(await COLD.fileAllowed(did))) return send(403, { error: 'Ce document n\'est joint à aucune campagne.' });
       const d3 = await one('SELECT * FROM docs WHERE id=?', did);
@@ -3036,7 +3174,7 @@ http.createServer(async (req, res) => {
     // v6.14 : rappel des agents (n8n) — fin d'une tâche { run_id, reply, contacts } ou message libre { agent, message }
     if (p.startsWith('/api/hooks/agent/')) {
       if (req.method !== 'POST') return send(405, { error: 'POST attendu' });
-      if (p !== '/api/hooks/agent/' + (await AGENTS.token())) return send(401, { error: 'Lien invalide (token incorrect).' });
+      if (!safeEq(p, '/api/hooks/agent/' + (await AGENTS.token()))) return send(401, { error: 'Lien invalide (token incorrect).' });
       let d2 = {}; const raw = (await readRaw(req)).toString('utf8'); try { d2 = JSON.parse(raw || '{}'); } catch { d2 = {}; }
       if (Array.isArray(d2)) d2 = d2[0] || {};
       const [code, out] = await AGENTS.hook(d2 && typeof d2 === 'object' ? d2 : {});
@@ -3044,7 +3182,7 @@ http.createServer(async (req, res) => {
     }
     if (p.startsWith('/api/hooks/cold/')) {
       if (!['POST', 'GET'].includes(req.method)) return send(405, { error: 'POST attendu' });
-      if (p !== '/api/hooks/cold/' + (await coldToken())) return send(401, { error: 'Lien invalide (token incorrect).' });
+      if (!safeEq(p, '/api/hooks/cold/' + (await coldToken()))) return send(401, { error: 'Lien invalide (token incorrect).' });
       let d2 = {};
       if (req.method === 'GET') { for (const [k, v] of q) d2[k] = v; }
       else { const raw = (await readRaw(req)).toString('utf8'); try { d2 = JSON.parse(raw || '{}'); } catch { try { d2 = Object.fromEntries(new URLSearchParams(raw)); } catch { d2 = {}; } } }
@@ -3056,7 +3194,7 @@ http.createServer(async (req, res) => {
     // GET/POST /api/hooks/backup/<token>?download=1 → crée la sauvegarde ET renvoie directement le fichier (n8n → Drive)
     if (p.startsWith('/api/hooks/backup-file/')) {
       const mb = /^\/api\/hooks\/backup-file\/([^/]+)\/([A-Za-z0-9._-]+)$/.exec(p);
-      if (!mb || mb[1] !== (await backupToken()) || mb[2].includes('..')) return send(401, { error: 'Lien invalide.' });
+      if (!mb || !safeEq(mb[1], await backupToken()) || mb[2].includes('..')) return send(401, { error: 'Lien invalide.' });
       let bb; try { bb = fs.readFileSync(BACKUP_DIR + '/' + mb[2]); } catch { return send(404, { error: 'Sauvegarde introuvable.' }); }
       res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': bb.length, 'content-disposition': 'attachment; filename="' + mb[2] + '"', 'cache-control': 'no-store' });
       return res.end(bb);
@@ -3064,7 +3202,7 @@ http.createServer(async (req, res) => {
     if (p.startsWith('/api/hooks/backup/')) {
       if (!['POST', 'GET'].includes(req.method)) return send(405, { error: 'GET ou POST attendu' });
       const btok = await backupToken();
-      if (p !== '/api/hooks/backup/' + btok) return send(401, { error: "Lien invalide (token incorrect) — recopiez l'adresse affichée dans Paramètres → 7 · Sauvegarde automatique." });
+      if (!safeEq(p, '/api/hooks/backup/' + btok)) return send(401, { error: "Lien invalide (token incorrect) — recopiez l'adresse affichée dans Paramètres → 7 · Sauvegarde automatique." });
       const r2 = await createBackup(q.get('kind') === 'manual' ? 'manual' : 'auto');
       if (r2.error) return send(500, r2);
       if (q.get('download') === '1') {
@@ -3084,7 +3222,7 @@ http.createServer(async (req, res) => {
     if (p.startsWith('/api/hooks/cal/')) {
       if (req.method !== 'POST') return send(405, { error: 'POST attendu' });
       const ctok = await calToken();
-      if (p !== '/api/hooks/cal/' + ctok) return send(401, { error: 'Lien invalide (token incorrect) — recopiez l\'adresse affichée dans la rubrique Agenda ou Consignes du chatbot.' });
+      if (!safeEq(p, '/api/hooks/cal/' + ctok)) return send(401, { error: 'Lien invalide (token incorrect) — recopiez l\'adresse affichée dans la rubrique Agenda ou Consignes du chatbot.' });
       const b0 = await readJson(req);
       const act0 = String((b0 && b0.action) || 'slots');
       if (act0 === 'slots') {
@@ -3104,7 +3242,7 @@ http.createServer(async (req, res) => {
     if (p.startsWith('/api/hooks/waha/')) {
       if (req.method !== 'POST') return send(405, { error: 'POST attendu' });
       const wtok = await wahaToken();
-      if (p !== '/api/hooks/waha/' + wtok) { await logSys('warn', 'whatsapp', "Webhook WAHA appelé avec un lien invalide — WAHA n'envoie pas vers la bonne adresse", "Une requête est arrivée sur " + p + " — recopiez exactement l'adresse affichée par le bouton « Webhook réception » de l'onglet WhatsApp dans la variable WHATSAPP_HOOK_URL du conteneur WAHA.", 'POST /api/hooks/waha', ''); return send(401, { error: "Lien invalide (token incorrect) — recopiez l'adresse affichée dans l'onglet WhatsApp." }); }
+      if (!safeEq(p, '/api/hooks/waha/' + wtok)) { await logSys('warn', 'whatsapp', "Webhook WAHA appelé avec un lien invalide — WAHA n'envoie pas vers la bonne adresse", "Une requête est arrivée sur " + p + " — recopiez exactement l'adresse affichée par le bouton « Webhook réception » de l'onglet WhatsApp dans la variable WHATSAPP_HOOK_URL du conteneur WAHA.", 'POST /api/hooks/waha', ''); return send(401, { error: "Lien invalide (token incorrect) — recopiez l'adresse affichée dans l'onglet WhatsApp." }); }
       if (WA_SEND_ONLY) return send(200, { ok: 1, stored: 0, send_only: 1 }); // v5.26 : mode envoi seul — aucun traitement des messages reçus
       const wraw = (await readRaw(req, 5242880)).toString('utf8');
       let evs = [];
@@ -3166,9 +3304,10 @@ http.createServer(async (req, res) => {
     }
 
     if (!isAuthed(req, q)) return send(401, { error: 'unauthorized' });
-    // v5.24 : CSRF — pour les requêtes non sûres authentifiées par COOKIE uniquement (pas de Bearer/
-    // ?key=), l'origine (Origin, sinon Referer) doit correspondre à l'hôte servi ou à PUBLIC_URL.
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !req.headers.authorization && q.get('key') !== KEY && q.get('token') !== KEY && !csrfOk(req, res, env)) return;
+    // v5.24 : CSRF — pour les requêtes non sûres authentifiées par COOKIE uniquement (sans clé API
+    // valable), l'origine (Origin, sinon Referer) doit correspondre à l'hôte servi ou à PUBLIC_URL.
+    // v6.16 : seule une clé API VALABLE dispense du contrôle (avant : n'importe quel en-tête Authorization).
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !isKeyReq(req, q) && !csrfOk(req, res, env)) return;
 
     // ----- v5.16 : upload de documents (multipart/form-data) — corps binaire lu AVANT readJson -----
     if (p === '/api/docs' && req.method === 'POST') {
@@ -3259,7 +3398,7 @@ http.createServer(async (req, res) => {
     // v5.10 : cookie signé mais compte supprimé/désactivé ou base réinitialisée → on efface la
     // session morte dans la réponse : la redirection du navigateur affichera la page de connexion
     // au lieu de recharger l'application et retomber sur le même 401 (boucle « ne s'ouvre pas »).
-    if (!a) { res.setHeader('Set-Cookie', 'crm_auth=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0'); return send(401, { error: 'unauthorized' }); }
+    if (!a) { clearAuthCookie(req, res); return send(401, { error: 'unauthorized' }); }
     // Contrôle d'accès par rubrique : 'ADMIN' = admin uniquement · null = tout utilisateur connecté ·
     // sinon la ou les rubriques cochées pour ce compte (page Utilisateurs). La clé API (n8n, agents) a tous les droits.
     const RULES = { contacts: 'contacts', folders: 'contacts', activities: 'contacts', leads: 'contacts', tasks: 'tasks', contracts: 'contracts', payments: 'payments', invoices: 'contacts', setup: 'ADMIN', alerts: 'alerts', audit: 'dash', stats: 'dash', notifications: null, links: 'sites', n8n: 'n8n', trackers: 'n8n', emails: 'mail', chat: 'ai', chatbot: 'hooks', settings: ['set', 'hooks'], webhook_log: ['set', 'hooks'], branding: 'set', backup: 'set', hooks: 'ADMIN', export: 'ADMIN', users: 'ADMIN', docs: 'docs', wa: 'wa', waha: 'wa', auth: null, config: null, logs: 'ADMIN', 'log-client': null, templates: 'contacts', segments: 'contacts', reminders: null, search: null, push: null, prefs: null, cal: 'cal', appointments: 'cal', students: 'students', formations: 'students', enrollments: 'students', installments: 'students', cold: 'cold', cold_campaigns: 'cold', cold_sends: 'cold', agents: 'agents', agent_tasks: 'agents', agent_runs: 'agents', agent_msgs: 'agents', today: 'dash', wa_rules: 'wa', doc_folders: 'docs', ai: ['tpl', 'cold', 'mail', 'wa', 'contacts'] }; // v6.12 : tables Cold/WhatsApp/Documents et Assistant IA protégées — v5.28 : prefs (auth seul, sans permission de rubrique) — v5.33 : module Élèves — v5.34 : Cold Emailing
@@ -3538,6 +3677,8 @@ http.createServer(async (req, res) => {
         if (b.pass) {
           if (String(b.pass).length < 4) return send(400, { error: 'Mot de passe : 4 caractères minimum' });
           await run('UPDATE users SET pass=? WHERE id=?', hashPass(b.pass), id);
+          await revokeUser(Number(id)); // v6.16 : mot de passe changé → toutes ses sessions sont fermées…
+          if (a.uid && Number(a.uid) === Number(id)) setAuthCookie(req, res, makeToken(await one('SELECT * FROM users WHERE id=?', id)), SESSION_MS / 1000); // …sauf celle en cours si c'est son propre compte
         }
         if (b.role !== undefined && ['admin', 'user'].includes(b.role) && b.role !== tgt.role) {
           if (Number(id) === a.uid && b.role !== 'admin') return send(400, { error: 'Vous ne pouvez pas retirer votre propre rôle administrateur.' });
@@ -3877,6 +4018,15 @@ http.createServer(async (req, res) => {
     if (r === 'agents') return AGENTS.api({ method: req.method, id, sub, b, q, send });
     // v6.14 : accueil « Aujourd'hui » — emails, automatisations n8n, contacts, agents, journée
     if (r === 'today' && req.method === 'GET') return send(200, await todayBoard(a));
+    // v6.16 : anti-SSRF — les webhooks saisis (réglages Cold Emailing, bouton « Tester ») ne peuvent plus viser une adresse interne
+    if (r === 'cold' && req.method === 'POST' && (id === 'settings' || id === 'test-webhook')) {
+      for (const k of ['webhook_url', 'stats_url']) {
+        const v = String((b && b[k]) || '').trim();
+        if (!v) continue;
+        const why = await outboundUrlError(v);
+        if (why) { logSys('warn', 'sécurité', 'Webhook Cold Emailing refusé (' + why + ')', 'champ : ' + k + '\nadresse : ' + maskKey(v).slice(0, 300), 'POST /api/cold/' + id, a.dname || a.user || ''); return send(400, { error: 'Webhook refusé : ' + why + '.' }); }
+      }
+    }
     if (r === 'cold') return COLD.api({ method: req.method, id, sub, b, q, who: a.dname || a.user || '', send });
     if (r === 'audit' && req.method === 'GET') return send(200, await all('SELECT a.*, c.name contact_name FROM audit_log a LEFT JOIN contacts c ON c.id=a.contact_id ORDER BY a.id DESC LIMIT ?', Math.min(200, +q.get('limit') || 30)));
 
@@ -4427,7 +4577,7 @@ http.createServer(async (req, res) => {
     // POST   /api/backup/token          → régénère l'adresse n8n (ancienne adresse invalidée)
     // GET    /api/backup/download/<f>   → télécharge une sauvegarde
     // GET    /api/backup/download-all   → TOUT télécharger sur le PC (ZIP + LISEZMOI)
-    // GET    /api/backup/latest?key=CLE → dernier fichier (pour n8n / scripts, auth par ?key=)
+    // GET    /api/backup/latest         → dernier fichier (pour n8n / scripts, en-tête Authorization: Bearer CLE)
     // GET    /api/backup/n8n-workflow   → workflow n8n « Autobackup quotidien » prêt à importer
     // DELETE /api/backup/<f>            → supprime un fichier de sauvegarde
     if (r === 'backup') {
@@ -4469,7 +4619,7 @@ http.createServer(async (req, res) => {
         return res.end(JSON.stringify(wf, null, 2));
       }
       if (req.method === 'GET' && (id === 'download' || id === 'latest') && sub === undefined) {
-        // ?key=CLE accepté ici aussi (n8n / scripts) : la protection isAuthed a déjà validé au-dessus
+        // clé API (Bearer) acceptée ici aussi (n8n / scripts) : la protection isAuthed a déjà validé au-dessus
         const f = id === 'latest' ? (backupFiles()[0] || {}).file : null;
         if (!f) return send(404, { error: 'Aucune sauvegarde disponible — lancez-en une d' + "'" + 'abord.' });
         try { return bkSend(BACKUP_DIR + '/' + f, f); } catch { return send(404, { error: 'Fichier illisible' }); }
@@ -4554,7 +4704,11 @@ http.createServer(async (req, res) => {
       if (b.adminPass) {
         if (String(b.adminPass).length < 6) return send(400, { error: 'Mot de passe administrateur : 6 caractères minimum.' });
         const uid = a.uid || ((await one("SELECT id FROM users WHERE role='admin' AND active=1 ORDER BY id LIMIT 1")) || {}).id;
-        if (uid) await run('UPDATE users SET pass=? WHERE id=?', hashPass(b.adminPass), uid);
+        if (uid) {
+          await run('UPDATE users SET pass=? WHERE id=?', hashPass(b.adminPass), uid);
+          await revokeUser(uid); // v6.16 : ferme les autres sessions de ce compte, garde celle en cours
+          if (a.via === 'session' && Number(a.uid) === Number(uid)) setAuthCookie(req, res, makeToken(await one('SELECT * FROM users WHERE id=?', uid)), SESSION_MS / 1000);
+        }
       }
       await setSetting('setup_done', '1');
       return send(200, { ok: 1 });
@@ -4806,7 +4960,7 @@ http.createServer(async (req, res) => {
       const S = Object.fromEntries((await all('SELECT key,value FROM settings')).map(x => [x.key, x.value]));
       const origin = (env.PUBLIC_URL || '').replace(/\/+$/, '') || 'http://' + (req.headers.host || 'localhost:' + PORT);
       const out = { company: S.company || env.COMPANY || 'Mon entreprise', logo: S.logo || LOGO, librechat: env.LIBRECHAT_URL || '', hook: !!HOOK, chat: !!(hook || (env.LIBRECHAT_URL && env.LIBRECHAT_API_KEY)), n8n: !!(N8N_BASE && N8N_KEY), agents: a2, alertDays: ALERT_DAYS, db: { type: DIALECT, redis: !!RC }, apiBase: origin, botUrl: S.bot_webhook_url || hook || '', waha: !!WAHA_URL, wahaSession: WAHA_SESSION, waChannel: WA_CHANNEL, waSendOnly: WA_SEND_ONLY, waDailyMax: WA_DAILY_MAX, lang: S.lang || 'fr', companyEmail: S.company_email || '', companyPhone: S.company_phone || '', companyAddress: S.company_address || '', setupPending: !((await getSetting('setup_done')) === '1'), aiModel: S.ai_or_model || '', aiKeySet: !!(S.ai_or_key || env.OPENROUTER_KEY) };
-      if (cfgFull) { const tok = await hookToken(), atok = await alertToken(), bktok = await backupToken(); out.contactHookUrl = origin + '/api/hooks/contact/' + tok; out.alertsHookUrl = origin + '/api/hooks/alerts/' + atok; out.backupHookUrl = origin + '/api/hooks/backup/' + bktok; out.calHookUrl = origin + '/api/hooks/cal/' + (await calToken()); /* v5.26 : agenda chatbot */ out.coldHookUrl = origin + '/api/hooks/cold/' + (await coldToken()); /* v5.34 : cold emailing */ out.mcpUrl = origin + '/mcp?token=' + encodeURIComponent(KEY); out.apiKey = KEY; out.wahaHookUrl = origin + '/api/hooks/waha/' + (await wahaToken()); out.keyUrlDeprecated = true; /* v5.24 : ?key=/?token= dépréciés — Authorization: Bearer recommandé */ }
+      if (cfgFull) { const tok = await hookToken(), atok = await alertToken(), bktok = await backupToken(); out.contactHookUrl = origin + '/api/hooks/contact/' + tok; out.alertsHookUrl = origin + '/api/hooks/alerts/' + atok; out.backupHookUrl = origin + '/api/hooks/backup/' + bktok; out.calHookUrl = origin + '/api/hooks/cal/' + (await calToken()); /* v5.26 : agenda chatbot */ out.coldHookUrl = origin + '/api/hooks/cold/' + (await coldToken()); /* v5.34 : cold emailing */ out.mcpUrl = origin + '/mcp' + (ALLOW_KEY_IN_URL ? '?token=' + encodeURIComponent(KEY) : ''); out.mcpAuthHeader = 'Authorization: Bearer ' + KEY; /* v6.16 : clé dans l'en-tête, plus dans l'URL */ out.apiKey = KEY; out.wahaHookUrl = origin + '/api/hooks/waha/' + (await wahaToken()); out.keyUrlDeprecated = true; /* v5.24 : ?key=/?token= dépréciés — Authorization: Bearer recommandé */ }
       return send(200, out);
     }
     // Liste des conversations IA (fiche client + onglet Mémoire IA)
